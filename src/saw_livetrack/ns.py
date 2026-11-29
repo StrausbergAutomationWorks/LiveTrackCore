@@ -42,6 +42,10 @@ THE LINE: a trip's stops, each placed on the nearest SpoorKaart station (OVapi's
 by the shortest path through SpoorKaart's station graph; the path's stations in order are the train's `path`, and
 each consecutive pair's SpoorKaart line is one leg (pair_lines()).
 
+THE LOOK (from 13 December 2026, NS's line numbers): train_look() gives both consumers each train's marker keys and
+label, the line's NS Spoorkaart colour keyed on (owner, line), a ring by shade, night lines in two versions, a pill or
+a disc, and NS's yellow and blue for a train the table does not name (section "the look" below).
+
 A KEY IS NEVER PRINTED (saw_livetrack._keyed).
 """
 
@@ -543,9 +547,16 @@ class TimetableData:
             self.attach(graph)
 
     def attach(self, graph):
-        """Place every stop area on its SpoorKaart station (STATION_MATCH_M), and name each station."""
+        """Place every stop area on its SpoorKaart station (STATION_MATCH_M), and name each station.
+
+        The name is a member's that a rail trip CALLS at: a stop area also holds the station's bus, metro and taxi
+        stops (kept for the updates, distill), and taking the first named member named 225 of 620 rail stations after
+        one of them, "[Den Helder] Voorplein Station, Middenweg" for Den Helder (MEASURED 2026-11-28 on OVapi's zip of
+        that day; every one of the 225 then reads as the station). A member nothing calls at names it only when no
+        called member has a name."""
         self.graph = graph
         self._paths = {}
+        called = {row[0] for rows in self.times.values() for row in rows}
         areas = {}
         for sid, (name, la, lo, par) in self.stops.items():
             areas.setdefault(par or sid, []).append((sid, name, la, lo))
@@ -556,9 +567,12 @@ class TimetableData:
             code = graph.nearest(la, lo)
             if code is None:
                 continue
-            for sid, name, _, _ in members:
+            for sid, _, _, _ in members:
                 station_of[sid] = code
-                if name and code not in names:
+            if code not in names:
+                name = (next((m[1] for m in members if m[1] and m[0] in called), None)
+                        or next((m[1] for m in members if m[1]), None))
+                if name:
                     names[code] = name
         self.station_of, self.station_names = station_of, names
 
@@ -732,6 +746,200 @@ def next_call(calls, now, grace=NEXT_GRACE_S):
         if ed is not None and ad is not None:
             delay = int(round(ed - ad))
     return None, None, delay
+
+
+# --- the look: NS's line colours (from 13 December 2026) ------------------------------------------------------------
+#
+# Decided 2026-11-28 for both consumers (backlog 369; 30_Integrations/Live_Track_Intercity_Rail/20_Research/_shared/
+# netherlands/NL_LINE_NUMBERS_OVAPI_20261128.md, its DECIDED sections; the colours NL_LINE_COLOURS_20261119.md):
+#
+# * FILL: the line's colour on NS's Spoorkaart (Editie December 2026), exactly. The colour is the corridor; the label,
+#   the line, tells lines apart within a colour. Keyed on (owner, line): one number can be two lines, NS's IC23
+#   (Almere-Amsterdam, pink) and Blauwnet's IC23 (Zwolle-Enschede, red-orange). The owner is the train's brand for a
+#   regional train (Arriva, Blauwnet, RRReis: TimetableData.company), else "NS" (NS and R-net, whose agencies give no
+#   brand). MEASURED 2026-11-28 in OVapi's zip: every line below runs under that owner from 13 December.
+# * RING by the fill's shade (TIERS), so every pair of fills closer than CIEDE2000 12 gets a different ring: W a black
+#   ring with a white ring inside it, G a #8C8C8C ring, B a black ring.
+# * LABEL the line, white, outlined in the fill (a label that spills over the ring stays legible). The arrow is the
+#   fill, outlined in the ring.
+# * SHAPE by the line: a pill (06_MAP_CONTRACT.md D4a-pill) for IC, ICD and RE, Blauwnet's IC23 among them; a disc for
+#   S, RS and RB. A disc sends no marker_shape (D0).
+# * NIGHT lines in two versions, so night lines sharing track tell apart: A black, grey inner ring, black outer ring;
+#   B dark grey #4D4D4D, black inner ring, grey outer ring; both white text outlined in the fill.
+# * BORROWED: RS6, RS7 and RE30 run from 13 December but are not on the Spoorkaart; RS6 and RS7 take the other
+#   Groningen RS lines' slate, RE30 the other RE lines' grey-blue.
+# * FALLBACK, a train the table does not name (no timetable match, or a generic route name such as "Intercity",
+#   "Sprinter", "Nachttrein", "EuroCity"): NS's yellow #FFC917 with its blue #003082 ring, number and arrow outline,
+#   the label (the train NUMBER) outlined in the yellow; a pill for an IC train, a disc for a Sprinter. A regional
+#   (ARR) train the table does not name keeps the card's own look, as before 13 December: NS's colours are not
+#   Arriva's or Keolis's.
+# * NOT HERE: lines whose trains the client never routes (agencies other than NS, R-net, Arriva, Blauwnet and RRReis:
+#   DB RB51, RB64, RE13; Eurobahn RB61; Bentheimer Eisenbahn RB56; VIAS RE19; NMBS S32), and the Spoorkaart's RE8,
+#   which no route in OVapi's timetable carries. One row each when the client routes them.
+
+OWNER_NS = "NS"
+NS_YELLOW = "#FFC917"
+NS_BLUE = "#003082"
+LOOK_WHITE = "#FFFFFF"
+LOOK_BLACK = "#000000"
+LOOK_GREY = "#8C8C8C"
+NIGHT_A_FILL = "#000000"
+NIGHT_B_FILL = "#4D4D4D"
+# Widths in CSS px (D4a's marker_ring_width form), as on the look page of 2026-11-28.
+RING_W_OUTER = 1.5
+RING_W_INNER = 2.5
+RING_W_SOLID = 3
+FALLBACK_RING_W = 3
+
+# Fill -> ring tier.
+TIERS = {
+    "#ED1064": "W",  # pink
+    "#0B917C": "W",  # teal
+    "#0388CB": "W",  # light blue
+    "#0067B3": "W",  # blue
+    "#2B479E": "W",  # indigo
+    "#971641": "W",  # wine
+    "#A70D17": "G",  # dark red
+    "#0F705E": "G",  # dark teal
+    "#354868": "G",  # slate
+    "#623F99": "G",  # violet
+    "#60758A": "G",  # grey-blue
+    "#EF403D": "G",  # red-orange
+    "#540013": "B",  # maroon
+    "#005C2D": "B",  # dark green
+    "#002E6E": "B",  # navy
+    "#4D2977": "B",  # dark purple
+}
+
+_FILL_LINES = {
+    OWNER_NS: {
+        "#ED1064": "ICD7 IC8 IC9 IC17 ICD18 IC19 IC23 ICD38 S60",
+        "#A70D17": "IC5 IC6 IC15 IC25 S70",
+        "#0B917C": "IC20 IC21 IC22 IC34",
+        "#0067B3": "IC27 IC28 IC29 IC37 IC39 S41 S47 S68 S69 S77 S78 S79",
+        "#0388CB": "IC30 IC31 IC32 S72",
+        "#2B479E": "IC35 S64 S65",
+        "#4D2977": "IC36",
+        "#623F99": "S45 S55 S56 S57 S85",
+        "#0F705E": "S42 S59",
+        "#005C2D": "S48 S49 S51",
+        "#002E6E": "S73 S74 S75 S81",
+        "#540013": "S61",
+        "#354868": "S43 S44 S53 S54 S66 S67 S86",
+        "#60758A": "RS41",
+    },
+    "Arriva": {
+        "#60758A": "RE1 RE3 RE6 RE18",
+        "#354868": "RS1 RS2 RS3 RS4 RS5 RS6 RS7 RS11 RS18",
+        "#0067B3": "RS12",
+        "#002E6E": "RS15",
+    },
+    "Blauwnet": {
+        "#EF403D": "IC23 RS23",
+        "#60758A": "RE20 RS21 RS24",
+        "#354868": "RS20",
+        "#971641": "RS22",
+    },
+    "RRReis": {
+        "#60758A": "RE30 RS31 RS33",
+        "#354868": "RS30 RS32 RS34",
+    },
+}
+# (owner, line) -> fill, NS's Spoorkaart colour (or BORROWED).
+LINE_FILLS = {(owner, line): fill for owner, by_fill in _FILL_LINES.items()
+              for fill, lines in by_fill.items() for line in lines.split()}
+BORROWED = frozenset({("Arriva", "RS6"), ("Arriva", "RS7"), ("RRReis", "RE30")})
+NIGHT_A_LINES = frozenset({"IC14", "IC241", "IC242", "IC243"})
+NIGHT_B_LINES = frozenset({"IC145", "IC240", "IC244", "IC245", "IC246"})
+PILL_PREFIXES = ("ICD", "IC", "RE")
+DISC_PREFIXES = ("RS", "RB", "S")
+
+
+def look_owner(brand):
+    """The table's owner for a train: its brand (a regional train's), else "NS"."""
+    b = (brand or "").strip()
+    return b or OWNER_NS
+
+
+def line_shape(line):
+    """"pill" for an IC, ICD or RE line, "disc" for an S, RS or RB line, None for anything else. The prefix must be
+    followed by the number: "IC" alone, "Intercity" or "RSX" are none."""
+    s = (line or "").strip()
+    for prefix, shape in [(p, "pill") for p in PILL_PREFIXES] + [(p, "disc") for p in DISC_PREFIXES]:
+        if s.startswith(prefix) and s[len(prefix):].isdigit():
+            return shape
+    return None
+
+
+def _ringed(fill, tier):
+    keys = {"marker_color": fill, "marker_label_color": LOOK_WHITE, "marker_label_outline_color": fill,
+            "marker_arrow_color": fill}
+    if tier == "W":
+        keys.update({"marker_ring_color": LOOK_BLACK, "marker_ring_width": RING_W_OUTER,
+                     "marker_inner_ring_color": LOOK_WHITE, "marker_inner_ring_width": RING_W_INNER,
+                     "marker_arrow_outline_color": LOOK_BLACK})
+    else:
+        ring = LOOK_GREY if tier == "G" else LOOK_BLACK
+        keys.update({"marker_ring_color": ring, "marker_ring_width": RING_W_SOLID, "marker_arrow_outline_color": ring})
+    return keys
+
+
+def _night(version):
+    fill, ring, inner = ((NIGHT_A_FILL, LOOK_BLACK, LOOK_GREY) if version == "A"
+                         else (NIGHT_B_FILL, LOOK_GREY, LOOK_BLACK))
+    return {"marker_color": fill, "marker_label_color": LOOK_WHITE, "marker_label_outline_color": fill,
+            "marker_ring_color": ring, "marker_ring_width": RING_W_OUTER,
+            "marker_inner_ring_color": inner, "marker_inner_ring_width": RING_W_INNER,
+            "marker_arrow_color": fill, "marker_arrow_outline_color": inner}
+
+
+def line_look(owner, line):
+    """The marker keys (06_MAP_CONTRACT.md D4a, D4a-inner-ring, D4a-pill) for a line on the table, a new dict; None
+    for a line the table does not name. The label is the caller's (train_look)."""
+    s = (line or "").strip()
+    shape = line_shape(s)
+    if shape is None:
+        return None
+    if look_owner(owner) == OWNER_NS and (s in NIGHT_A_LINES or s in NIGHT_B_LINES):
+        keys = _night("A" if s in NIGHT_A_LINES else "B")
+    else:
+        fill = LINE_FILLS.get((look_owner(owner), s))
+        if fill is None:
+            return None
+        keys = _ringed(fill, TIERS[fill])
+    if shape == "pill":
+        keys["marker_shape"] = "pill"
+    return keys
+
+
+def fallback_look(train_type):
+    """The look of an NS train the table does not name: NS's yellow and blue, a pill for an IC train, a disc for a
+    Sprinter; {} for a regional (ARR) train or an unknown type (the card's own look). A new dict, no label."""
+    t = (train_type or "").strip().upper()
+    if t not in ("IC", "SPR"):
+        return {}
+    keys = {"marker_color": NS_YELLOW, "marker_ring_color": NS_BLUE, "marker_ring_width": FALLBACK_RING_W,
+            "marker_label_color": NS_BLUE, "marker_label_outline_color": NS_YELLOW,
+            "marker_arrow_color": NS_YELLOW, "marker_arrow_outline_color": NS_BLUE}
+    if t == "IC":
+        keys["marker_shape"] = "pill"
+    return keys
+
+
+def train_look(train):
+    """The marker keys and the label for one of the client's trains (NsClient.for_consumer), a new dict:
+    `marker_label` is the line ("IC19") when the table names it, else the train number, with the line's look or the
+    fallback (module section "the look")."""
+    number = str(train.get("number") or "").strip()
+    line = (train.get("route_name") or "").strip()
+    keys = line_look(look_owner(train.get("brand")), line) if line else None
+    if keys is not None:
+        keys["marker_label"] = line
+        return keys
+    keys = fallback_look(train.get("type"))
+    if number:
+        keys["marker_label"] = number
+    return keys
 
 
 # --- the client -----------------------------------------------------------------------------------------------------

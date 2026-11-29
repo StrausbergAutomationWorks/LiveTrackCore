@@ -253,6 +253,13 @@ updates) and `path` (SpoorKaart stations); `pair_lines()` the encoded lines; `ne
 and delay. Share one client per Home Assistant with `reference/shared_ns.py` (0.2.35). The updates need the `gtfs`
 extra.
 
+Since 0.2.44, `train_look(train)` gives a consumer each train's marker: from 13 December 2026 OVapi names NS's line
+numbers (`IC19`, `S41`), and the label is the line, filled in the line's colour on NS's Spoorkaart, keyed on owner AND
+line (NS's IC23 and Blauwnet's IC23 are two lines), with a ring by shade (black outside white, grey or black), the
+night lines in two versions, a pill (`marker_shape: "pill"`) for IC, ICD and RE and a disc for S, RS and RB. A train
+the table does not name keeps NS's yellow and blue and its number; a regional one the card's own look. A station is
+named from the stop a train calls at, not from a bus stop in the same stop area.
+
 ## `saw_livetrack.transport_vic` - Transport Victoria
 
 The GTFS Schedule is one zip of numbered folders, and a consumer takes only its own

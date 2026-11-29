@@ -253,6 +253,22 @@ check("timetable: a number not running is None", small.trip_for("101", day + 5 *
 check("timetable: outside its span (30 min before its first departure) it is no run",
       small.trip_for("100", day + 8 * 3600, tz) is None and small.trip_for("100", day + 9 * 3600 + 40 * 60, tz))
 check("timetable: version must match", raises(ValueError, lambda: ns.TimetableData({"v": 99})))
+# A stop area holds the station's bus stops too; the station is named from the stop a train calls at (MEASURED
+# 2026-11-28: 225 of 620 rail stations were named after a bus, metro or taxi stop, "[Den Helder] Voorplein Station,
+# Middenweg").
+named = ns.TimetableData({"v": ns.DISTILL_V, "version": "n", "agencies": {"NS": "NS"},
+                          "routes": {"r": ["NS", "IC19", ""]}, "trips": {"t": ["9", "r", "s", ""]},
+                          "services": {"s": ["20261111"]}, "times": {"t": [["plat", 0, 0], ["gvc", 600, 600]]},
+                          "stops": {"bus": ["[Utrecht Centraal] Busstation, Halte A", 52.0890, 5.1100, "area:u"],
+                                    "plat": ["Utrecht Centraal", 52.0894, 5.1101, "area:u"],
+                                    "gvcbus": ["[Den Haag Centraal] Tramhalte", 52.0807, 4.3243, "area:g"],
+                                    "gvc": ["", 52.0809, 4.3245, "area:g"]}}, ns.Graph(SPOOR))
+ucode, gcode = named.station_of.get("plat"), named.station_of.get("gvc")
+check("timetable: a station is named from the stop a train calls at, not the bus stop listed first in its area",
+      ucode is not None and named.station_names.get(ucode) == "Utrecht Centraal"
+      and named.calls("t", 0)[0]["name"] == "Utrecht Centraal")
+check("timetable: a station whose called stop has no name takes its area's other name",
+      gcode is not None and named.station_names.get(gcode) == "[Den Haag Centraal] Tramhalte")
 
 # --- updates and the next call ------------------------------------------------------------------------------------
 
