@@ -46,6 +46,12 @@ THE LOOK (from 13 December 2026, NS's line numbers): train_look() gives both con
 label, the line's NS Spoorkaart colour keyed on (owner, line), a ring by shade, night lines in two versions, a pill or
 a disc, and NS's yellow and blue for a train the table does not name (section "the look" below).
 
+THE SWITCH (0.2.45): every train carries `lines_live`, the Dutch calendar day on or after 13 December 2026; before
+it train_look() gives the look on the box today (LEGACY_LOOK), so a deploy before the switch switches itself at
+midnight in the Netherlands. `line_note`: before it "IC31 from 13 Dec", the line that will run the train's 2026
+series' service; after it, until 12 December 2027, "was series 3500" (SERIES_2026_TO_LINE, measured by service,
+not by train number: NS renumbered whole services for 2027).
+
 A KEY IS NEVER PRINTED (saw_livetrack._keyed).
 """
 
@@ -60,6 +66,7 @@ import io
 import json
 import math
 import os
+import re
 import threading
 import time
 import urllib.error
@@ -926,11 +933,119 @@ def fallback_look(train_type):
     return keys
 
 
+# THE SWITCH (decided 2026-11-28: "all at once", nothing switches until 13 December 2026; 2026-12-04: until
+# then the hover shows each train's coming line, and after it the series it had). The day is the Dutch calendar day
+# (NsClient.snapshot puts it on every train as `lines_live`), so a deploy before the switch switches itself at
+# midnight in the Netherlands and nothing has to be deployed that night.
+LINES_FROM = dt.date(2026, 12, 13)
+LINES_FROM_TEXT = "13 Dec"  # fixed text, not strftime: the month name would follow the box's locale
+# "was series" for the life of the 2027 timetable (OVapi's calendar of 2026-11-28 ends 2027-12-11).
+SERIES_NOTE_UNTIL = dt.date(2027, 12, 12)
+# The look on the box before the switch, exactly (Intercity Rail `ns_styling` and Commuter Rail `look()` up to
+# their 0.1.4 and 0.1.7): NS's yellow disc, blue ring, number and arrow outline; the number not outlined.
+LEGACY_LOOK = {"marker_color": NS_YELLOW, "marker_ring_color": NS_BLUE, "marker_ring_width": FALLBACK_RING_W,
+               "marker_label_color": NS_BLUE, "marker_label_outline_color": "none",
+               "marker_arrow_color": NS_YELLOW, "marker_arrow_outline_color": NS_BLUE}
+
+
+def legacy_look(train_type):
+    """The look before the switch: NS's yellow disc for an IC or SPR train, {} (the card's own) for any other. A new
+    dict, no label."""
+    return dict(LEGACY_LOOK) if (train_type or "").strip().upper() in ("IC", "SPR") else {}
+
+
+# NS's 2026 train series -> the line that runs that SERVICE from 13 December 2026. NOT the train number's hundred:
+# NS renumbered whole services for 2027 so that a line's trains carry its number (Dordrecht-Venlo is series 3500 in
+# 2026 and IC31, trains 31xx, in 2027, while 35xx becomes Den Haag-Eindhoven, IC35). MEASURED 2026-12-04 from OVapi's
+# zip of 2026-11-28 (both timetables), domestic series only (IC, ICD, SPR, ST), by rule: (1) ENDS, the one 2027 line of
+# the same family (S or IC/ICD, night lines aside) whose long name has the series' two end stations; else (2) the
+# STATIONS, each series' (trips of 1-12 Dec, stations at least 30% of them call at) against each line's (14-20 Dec),
+# Jaccard at least 0.5 and 0.15 above the second line; (3) NIGHT: 1400 and 11400 depart 00:00-06:59 as IC14 does, on
+# IC14's ends. Left out: 2900 (IC39 0.76, IC29 0.68), 7100 and 7200 (Qbuzz), 13900, 21400, 24000 and extra runs that
+# match nothing well; international trains. The table, each series' rule and scores in 30_Integrations/Live_Track_Intercity_Rail/20_Research/_shared/
+# netherlands/NL_SERIES_TO_LINES_20261204.md.
+SERIES_2026_TO_LINE = {
+    500: "IC5", 600: "IC6", 700: "IC17", 800: "IC8", 900: "IC9", 1100: "IC35", 1400: "IC14", 1500: "IC19",
+    1700: "IC15", 1800: "ICD18", 2000: "IC25", 2100: "IC20", 2200: "IC22", 2300: "IC21", 2400: "ICD38", 2600: "IC23",
+    2700: "IC27", 2800: "IC25", 3000: "IC28", 3100: "IC30", 3200: "IC32", 3400: "IC34", 3500: "IC31", 3600: "IC36",
+    3700: "IC37", 3900: "IC29", 4000: "S75", 4100: "S41", 4200: "S42", 4300: "S43", 4600: "S53", 4700: "S47",
+    4800: "S48", 4900: "S45", 5000: "S51", 5100: "S51", 5200: "S51", 5300: "S57", 5400: "S49", 5500: "S55",
+    5600: "S56", 5700: "S44", 5800: "S54", 5900: "S59", 6000: "S77", 6100: "S61", 6200: "S61", 6400: "S64",
+    6500: "S65", 6600: "S66", 6700: "S79", 6800: "S68", 6900: "S78", 7000: "S70", 7300: "S73", 7400: "S74",
+    7500: "S72", 7600: "S67", 8100: "S81", 8200: "S81", 8300: "S81", 8400: "S81", 8600: "S86", 8700: "S86",
+    8800: "S79", 8900: "S69", 9000: "S60", 9700: "ICD38", 11400: "IC14", 11800: "ICD7", 12400: "ICD7", 12900: "IC37",
+    14700: "S47", 14800: "S48", 15800: "S54", 16100: "S61", 16500: "S65", 81400: "IC35", 82000: "IC20", 82200: "IC21",
+    83000: "IC28", 84300: "S43", 84800: "S48", 84900: "S45", 85400: "S49", 86500: "S65", 87000: "S70", 89000: "S60",
+}
+# A 2027 line -> the 2026 series (four digits or fewer: the regular ones) whose service it runs, for "was series".
+LINE_TO_SERIES_2026 = {}
+for _series, _line in sorted(SERIES_2026_TO_LINE.items()):
+    if _series < 10000:
+        LINE_TO_SERIES_2026.setdefault(_line, []).append(_series)
+del _series, _line
+# OVapi's 2026 long names end in the series: "Dordrecht <-> Venlo IC3500", "Den Haag Centraal <-> Dordrecht SPR5100".
+_SERIES_TAG = re.compile(r"\s[A-Z]{2,4}(\d{2,6})$")
+
+
+def series_of(number):
+    """The hundred a train number is in (3524 -> 3500, 31145 -> 31100); None for no number or six digits or more."""
+    s = str(number or "").strip()
+    if not s.isdigit() or len(s) > 5:
+        return None
+    return int(s) // 100 * 100
+
+
+def series_2026(train):
+    """A train's 2026 series: from its trip's long name (the timetable's own word), else its number's hundred."""
+    m = _SERIES_TAG.search((train.get("route_long") or "").strip())
+    return int(m.group(1)) if m else series_of(train.get("number"))
+
+
+def line_note(train, day):
+    """The hover's note for an NS train (IC or SPR) on Dutch calendar day `day`, or None (THE SWITCH):
+    before it "IC31 from 13 Dec", the line that will run its 2026 series' service, unless the timetable already names
+    its line; from it until SERIES_NOTE_UNTIL "was series 3500" (or "2000/2800") for a train on a line that took over
+    a 2026 series' service."""
+    if (train.get("type") or "").strip().upper() not in ("IC", "SPR"):
+        return None
+    line = (train.get("route_name") or "").strip()
+    named = line_shape(line) is not None
+    if day < LINES_FROM:
+        coming = None if named else SERIES_2026_TO_LINE.get(series_2026(train))
+        return "%s from %s" % (coming, LINES_FROM_TEXT) if coming else None
+    if day < SERIES_NOTE_UNTIL and named and line in LINE_TO_SERIES_2026:
+        return "was series " + series_text(LINE_TO_SERIES_2026[line])
+    return None
+
+
+def series_text(series):
+    """Series as text: a run of three or more consecutive hundreds as "8100–8400", the rest joined by "/"
+    ([2000, 2800] -> "2000/2800", [5000, 5100, 5200] -> "5000–5200")."""
+    parts, run = [], []
+    for s in sorted(series):
+        if run and s != run[-1] + 100:
+            parts.append(run)
+            run = []
+        run.append(s)
+    if run:
+        parts.append(run)
+    out = []
+    for r in parts:
+        out.append("%d–%d" % (r[0], r[-1]) if len(r) >= 3 else "/".join(str(s) for s in r))
+    return "/".join(out)
+
+
 def train_look(train):
     """The marker keys and the label for one of the client's trains (NsClient.for_consumer), a new dict:
     `marker_label` is the line ("IC19") when the table names it, else the train number, with the line's look or the
-    fallback (module section "the look")."""
+    fallback (module section "the look"). Before the switch (`lines_live` False) every train keeps the look it has
+    today, labelled with its number (LEGACY_LOOK); a train without `lines_live` is on the new look."""
     number = str(train.get("number") or "").strip()
+    if train.get("lines_live") is False:
+        keys = legacy_look(train.get("type"))
+        if number:
+            keys["marker_label"] = number
+        return keys
     line = (train.get("route_name") or "").strip()
     keys = line_look(look_owner(train.get("brand")), line) if line else None
     if keys is not None:
@@ -1384,6 +1499,7 @@ class NsClient:
                 ups = self._updates if (self._updates_at is not None
                                         and now - self._updates_at <= UPDATES_HOLD_S) else None
             out = {c: [] for c in wanted}
+            today = dt.datetime.fromtimestamp(now, self._tz).date()  # the Dutch calendar day (THE SWITCH)
             if INTERCITY in wanted:
                 self._carriers_for([tr["number"] for tr in trains if tr["type"] == "ARR"], now)
             for tr in trains:
@@ -1399,6 +1515,7 @@ class NsClient:
                     self._count("trip_far_from_fix")
                     match = None
                 op = OP_NS if tr["type"] in ("IC", "SPR") else None
+                rec["lines_live"] = today >= LINES_FROM
                 if match is not None:
                     tid, ymd, base = match
                     company, brand, agency = tt.company(tid)
@@ -1412,6 +1529,9 @@ class NsClient:
                                 "calls": calls, "path": tt.path(tid), "updated": ups is not None and tid in ups})
                     if op is None:
                         op = company
+                note = line_note(rec, today)
+                if note:
+                    rec["line_note"] = note
                 if tr["type"] == "ARR":
                     held = self._carriers.get(tr["number"])
                     if held is not None and held[0] is not None:

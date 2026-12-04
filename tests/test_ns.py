@@ -346,6 +346,13 @@ with tempfile.TemporaryDirectory() as tmp:
           any(h.get("Ocp-apim-subscription-key") == KEY_A for u, h in net.calls if u.startswith(ns.VEHICLE_URL)))
     check("client: OVapi is never sent the key",
           all("Ocp-apim-subscription-key" not in h for u, h in net.calls if u.startswith("https://gtfs.ovapi.nl")))
+    check("switch: before 13 December 2026 every train carries lines_live False",
+          all(t.get("lines_live") is False for t in ic + spr))
+    check("switch: and so keeps today's look, labelled with its number (the fixture's timetable is the 2026 one)",
+          ns.train_look(by["1126"]) == dict(ns.LEGACY_LOOK, marker_label="1126"))
+    check("switch: 1126 (series 1100, Den Haag-Eindhoven) carries its coming line in line_note",
+          by["1126"].get("route_long", "").endswith("IC1100") and by["1126"].get("line_note") == "IC35 from 13 Dec")
+    check("switch: no note on a regional train", not any(t.get("line_note") for t in ic if t["type"] == "ARR"))
     n_vehicle = net.count(ns.VEHICLE_URL)
     clk.t = T0 + 5
     c.snapshot()
@@ -442,6 +449,17 @@ check("check_key: 401 is invalid_key, 500 cannot_connect, a good answer None",
       and ns.check_key("k", opener=Net({ns.VEHICLE_URL: http_error(ns.VEHICLE_URL, 500)})) == "cannot_connect"
       and ns.check_key("k", opener=Net({ns.VEHICLE_URL: VEHICLE})) is None)
 check("client: an unknown consumer is refused", raises(ValueError, lambda: ns.NsClient({"transit": KEY_A})))
+
+# THE SWITCH by the Dutch calendar day: midnight in Amsterdam (23:00 UTC the day before), not UTC.
+import datetime as _dt  # noqa: E402
+
+_eve = _dt.datetime(2026, 12, 12, 23, 59, 30, tzinfo=ns.zone()).timestamp()
+_live = []
+for _t in (_eve, _eve + 60, _eve - 3600):
+    _s = client(Net({ns.VEHICLE_URL: VEHICLE}), Clock(_t), None).snapshot(force=True)
+    _live.append({x.get("lines_live") for v in _s.values() for x in v})
+check("switch: off at 23:59:30 and at 22:59:30 Amsterdam on 12 December, on at 00:00:30 on the 13th",
+      _live == [{False}, {True}, {False}])
 
 
 # --- the shared registration ---------------------------------------------------------------------------------------

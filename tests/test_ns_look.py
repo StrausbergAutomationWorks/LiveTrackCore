@@ -209,6 +209,109 @@ check("train: a night line keeps its version, labelled with the line",
 check("train: the train dict is not changed", (lambda d: (ns.train_look(d), d)[1])(tr("3666", "IC", "IC19"))
       == tr("3666", "IC", "IC19"))
 
+# --- the switch (decided 2026-11-28 "all at once"; 2026-12-04 the coming line in the hover) ------------------------
+
+import datetime as dt  # noqa: E402
+
+OLD = {"marker_color": "#FFC917", "marker_ring_color": "#003082", "marker_ring_width": 3,
+       "marker_label_color": "#003082", "marker_label_outline_color": "none",
+       "marker_arrow_color": "#FFC917", "marker_arrow_outline_color": "#003082"}
+check("switch: 13 December 2026, 'was series' until the 2028 timetable (12 December 2027)",
+      ns.LINES_FROM == dt.date(2026, 12, 13) and ns.SERIES_NOTE_UNTIL == dt.date(2027, 12, 12)
+      and ns.LINES_FROM_TEXT == "13 Dec")
+check("switch: the old look is today's production look exactly (Intercity 0.1.4 ns_styling, Commuter 0.1.7 look)",
+      ns.legacy_look("IC") == OLD and ns.legacy_look("SPR") == OLD and ns.legacy_look(" spr ") == OLD)
+check("switch: the old look of a regional or unknown train is the card's own", ns.legacy_look("ARR") == {}
+      and ns.legacy_look(None) == {})
+check("switch: before it, an Intercity on the generic name keeps the old disc and its number",
+      ns.train_look(dict(tr("1126", "IC", "Intercity"), lines_live=False)) == dict(OLD, marker_label="1126"))
+check("switch: before it, a train the timetable already names (IC28, seen 2026-11-28) still keeps the old look",
+      ns.train_look(dict(tr("28485", "IC", "IC28"), lines_live=False)) == dict(OLD, marker_label="28485"))
+check("switch: before it, a Sprinter on its line keeps the old disc",
+      ns.train_look(dict(tr("6632", "SPR", "S41"), lines_live=False)) == dict(OLD, marker_label="6632"))
+check("switch: before it, a regional train keeps the card's look and its number, its line not drawn",
+      ns.train_look(dict(tr("8038", "ARR", "RS20", "Blauwnet"), lines_live=False)) == {"marker_label": "8038"})
+check("switch: from it, the line's look", ns.train_look(dict(tr("3666", "IC", "IC19"), lines_live=True))
+      == dict(ns.line_look("NS", "IC19"), marker_label="IC19"))
+check("switch: the old look is a new dict", (lambda k: (k.update(marker_color="#000000"), ns.LEGACY_LOOK)[1])(
+    ns.legacy_look("IC"))["marker_color"] == "#FFC917")
+
+check("series: the hundred a number is in", [ns.series_of(x) for x in ("3524", 31145, "140", "800", " 3500 ")]
+      == [3500, 31100, 100, 800, 3500])
+check("series: none for six digits or more (extra runs), no number or a word",
+      [ns.series_of(x) for x in ("706412", "302228", "", None, "abc", "12a")] == [None] * 6)
+check("series: the 2026 series from the trip's long name first, else the number",
+      ns.series_2026({"route_long": "Dordrecht <-> Venlo IC3500", "number": "28566"}) == 3500
+      and ns.series_2026({"route_long": "Den Haag Centraal <-> Dordrecht SPR5100", "number": "5126"}) == 5100
+      and ns.series_2026({"number": "3524"}) == 3500 and ns.series_2026({"route_long": "Dordrecht <-> Venlo"}) is None)
+
+# The table, transcribed on its own from NL_SERIES_TO_LINES_20261204.md (MEASURED 2026-12-04, OVapi's zip of 2026-11-28).
+TABLE = """500 IC5|600 IC6|700 IC17|800 IC8|900 IC9|1100 IC35|1400 IC14|1500 IC19|1700 IC15|1800 ICD18|2000 IC25|2100 IC20|
+2200 IC22|2300 IC21|2400 ICD38|2600 IC23|2700 IC27|2800 IC25|3000 IC28|3100 IC30|3200 IC32|3400 IC34|3500 IC31|
+3600 IC36|3700 IC37|3900 IC29|4000 S75|4100 S41|4200 S42|4300 S43|4600 S53|4700 S47|4800 S48|4900 S45|5000 S51|
+5100 S51|5200 S51|5300 S57|5400 S49|5500 S55|5600 S56|5700 S44|5800 S54|5900 S59|6000 S77|6100 S61|6200 S61|
+6400 S64|6500 S65|6600 S66|6700 S79|6800 S68|6900 S78|7000 S70|7300 S73|7400 S74|7500 S72|7600 S67|8100 S81|
+8200 S81|8300 S81|8400 S81|8600 S86|8700 S86|8800 S79|8900 S69|9000 S60|9700 ICD38|11400 IC14|11800 ICD7|12400 ICD7|
+12900 IC37|14700 S47|14800 S48|15800 S54|16100 S61|16500 S65|81400 IC35|82000 IC20|82200 IC21|83000 IC28|84300 S43|
+84800 S48|84900 S45|85400 S49|86500 S65|87000 S70|89000 S60"""
+WANT = {int(x.split()[0]): x.split()[1] for x in TABLE.replace("\n", "").split("|")}
+check("table: every 2026 series to the line that runs its service, as measured", ns.SERIES_2026_TO_LINE == WANT)
+check("table: NOT the number's hundred: 3500 Dordrecht-Venlo is IC31, 1100 Den Haag-Eindhoven IC35, 3000 IC28",
+      ns.SERIES_2026_TO_LINE[3500] == "IC31" and ns.SERIES_2026_TO_LINE[1100] == "IC35"
+      and ns.SERIES_2026_TO_LINE[3000] == "IC28")
+check("table: by end stations where one line has them: 7300 Breukelen-Rhenen S73, 2400 Rotterdam-Lelystad ICD38",
+      ns.SERIES_2026_TO_LINE[7300] == "S73" and ns.SERIES_2026_TO_LINE[2400] == "ICD38"
+      and ns.SERIES_2026_TO_LINE[3900] == "IC29" and ns.SERIES_2026_TO_LINE[6000] == "S77")
+check("table: the night series to the night line, not the day line on the same ends",
+      ns.SERIES_2026_TO_LINE[1400] == "IC14" and ns.SERIES_2026_TO_LINE[11400] == "IC14")
+check("table: the ambiguous and the weak are left out (2900, 7100, 7200, 13900, 21400, 24000)",
+      not {2900, 7100, 7200, 13900, 21400, 24000} & set(ns.SERIES_2026_TO_LINE))
+check("table: every line in it has its look", all(ns.line_look("NS", l) for l in ns.SERIES_2026_TO_LINE.values()))
+check("reverse: merged series together, extra runs (five digits) out, new lines absent",
+      ns.LINE_TO_SERIES_2026["IC25"] == [2000, 2800] and ns.LINE_TO_SERIES_2026["S81"] == [8100, 8200, 8300, 8400]
+      and ns.LINE_TO_SERIES_2026["S47"] == [4700] and ns.LINE_TO_SERIES_2026["ICD38"] == [2400, 9700]
+      and ns.LINE_TO_SERIES_2026["IC14"] == [1400] and "IC39" not in ns.LINE_TO_SERIES_2026
+      and "ICD7" not in ns.LINE_TO_SERIES_2026)
+
+BEFORE, ON, LAST, AFTER = dt.date(2026, 12, 4), dt.date(2026, 12, 13), dt.date(2027, 12, 11), dt.date(2027, 12, 12)
+note = ns.line_note
+
+
+def old(number, type_, route_name, long_name=None):
+    t = tr(number, type_, route_name)
+    if long_name is not None:
+        t["route_long"] = long_name
+    return t
+
+
+check("note: before, an Intercity shows the line that will run its service, from its long name",
+      note(old("3524", "IC", "Intercity", "Dordrecht <-> Venlo IC3500"), BEFORE) == "IC31 from 13 Dec")
+check("note: before, a Sprinter too; an unmatched train by its number",
+      note(old("5126", "SPR", "Sprinter", "Den Haag Centraal <-> Dordrecht SPR5100"), BEFORE) == "S51 from 13 Dec"
+      and note(tr("3524", "IC"), BEFORE) == "IC31 from 13 Dec")
+check("note: before, the long name wins over the number (an extra run on a series' route)",
+      note(old("28566", "IC", "Intercity", "Zaandam <-> Maastricht IC2700"), BEFORE) == "IC27 from 13 Dec")
+check("note: before, none when the timetable already names the line, or for an ambiguous series",
+      note(old("28485", "IC", "IC28"), BEFORE) is None
+      and note(old("2924", "IC", "Intercity", "Hoorn <-> Maastricht IC2900"), BEFORE) is None)
+check("note: never for a regional or international train",
+      note(old("8038", "ARR", "Stoptrein", "x ST7100"), BEFORE) is None and note(tr("8038", "ARR", "RS20"), ON) is None
+      # a regional train on a series and a line that ARE in the table (a fault letting ARR through must fail here)
+      and note(old("5126", "ARR", "Stoptrein", "Den Haag Centraal <-> Dordrecht SPR5100"), BEFORE) is None
+      and note(tr("2524", "ARR", "IC25"), ON) is None and note(tr("3524", "ARR"), BEFORE) is None
+      and note(old("140", "IC", "ICE", "Amsterdam Centraal <-> Hannover Hbf ICE140"), BEFORE) is None)
+check("note: from the switch, a train on its line shows the 2026 series whose service it runs",
+      note(tr("3124", "IC", "IC31"), ON) == "was series 3500" and note(tr("2524", "IC", "IC25"), LAST)
+      == "was series 2000/2800" and note(tr("8126", "SPR", "S81"), ON) == "was series 8100–8400"
+      and note(tr("5126", "SPR", "S51"), ON) == "was series 5000–5200")
+check("series text: runs of three or more joined by an en dash, the rest by a slash",
+      [ns.series_text(x) for x in ([2000, 2800], [6100, 6200], [8100, 8200, 8300, 8400], [8400, 8100, 8300, 8200],
+                                   [500], [1000, 1100, 1200, 3000], [])]
+      == ["2000/2800", "6100/6200", "8100–8400", "8100–8400", "500", "1000–1200/3000", ""])
+check("note: from the switch, none for a new or ambiguous line, a generic name, or from 12 December 2027",
+      note(tr("3924", "IC", "IC39"), ON) is None and note(tr("3666", "IC", "Intercity"), ON) is None
+      and note(tr("3124", "IC", "IC31"), AFTER) is None)
+
 failed = [n for n, ok in CHECKS if not ok]
 for n, ok in CHECKS:
     print(("ok   " if ok else "FAIL ") + n)

@@ -97,7 +97,9 @@ Two submodules, deliberately separate:
                               with each user's own key, one poll for every consumer,
                               routed by type (IC and ARR intercity, SPR commuter);
                               SpoorKaart's track; OVapi's timetable and train updates;
-                              each train's look from NS's line colours (0.2.44).
+                              each train's look from NS's line colours (0.2.44), switching
+                              itself on 13 December 2026, and the hover's note of
+                              the coming line or the 2026 series (0.2.45).
                               NOT imported here; updates need the `gtfs` extra.
   saw_livetrack.trafikverket  Sweden's trains from Trafikverket (0.2.31): one
                           poll for every consumer with each user's own key,
@@ -213,4 +215,4 @@ from .amtraker import (  # noqa: F401
     speed_kmh,
 )
 
-__version__ = "0.2.44"
+__version__ = "0.2.45"

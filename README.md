@@ -260,6 +260,13 @@ night lines in two versions, a pill (`marker_shape: "pill"`) for IC, ICD and RE 
 the table does not name keeps NS's yellow and blue and its number; a regional one the card's own look. A station is
 named from the stop a train calls at, not from a bus stop in the same stop area.
 
+Since 0.2.45 the look switches itself: every train carries `lines_live`, true from 13 December 2026 on the Dutch
+calendar, and before that `train_look` gives NS's yellow disc and the train number, the look until then. Each NS
+train also carries `line_note` for the hover: before the switch the line that will run its service ("IC31 from 13
+Dec"), after it, through the 2027 timetable, the 2026 series whose service its line runs ("was series 3500").
+The series-to-line table (`SERIES_2026_TO_LINE`) is matched by service, end stations first, because NS renumbered
+whole services for 2027: series 3500 (Dordrecht-Venlo) becomes IC31, not IC35.
+
 ## `saw_livetrack.transport_vic` - Transport Victoria
 
 The GTFS Schedule is one zip of numbered folders, and a consumer takes only its own
