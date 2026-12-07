@@ -144,7 +144,16 @@ Two submodules, deliberately separate:
                           decode, what a transmitter is, the MMSI statics
                           cache (0.2.19; moved from Live Track Ships).
                           NOT imported here; no dependencies.
+  saw_livetrack.openwaters
+                          One Open Waters AIS client per instance, the
+                          aisstream client's API: at most two connections
+                          per token (AREA, VESSELS), dispatch by box and
+                          MMSI, claims, the record's credit line; a free
+                          personal token minted for a key made here
+                          (0.2.46). NOT imported here; aiohttp only when
+                          it connects, cryptography only for a key.
   saw_livetrack.aisstream
+                          ENDING: aisstream.io stops 31 December 2026.
                           One aisstream.io client per instance: at most two
                           connections per API key, an AREA and a VESSELS
                           subscription, dispatch by box and MMSI, Ships'
@@ -215,4 +224,4 @@ from .amtraker import (  # noqa: F401
     speed_kmh,
 )
 
-__version__ = "0.2.45"
+__version__ = "0.2.46"

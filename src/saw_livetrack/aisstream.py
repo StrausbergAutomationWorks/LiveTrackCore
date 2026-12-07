@@ -1,5 +1,9 @@
 """aisstream.io: ONE shared client per Home Assistant instance, for every SAW consumer (backlog 315, 2026-10-30).
 
+! ENDING (backlog 371, 2026-12-06): aisstream.io takes no new keys and stops on 31 December 2026. Live Track Ships
+and Live Track SALT read saw_livetrack.openwaters from 0.2.46; this module stays for one release so nothing pinned
+to it breaks, then goes.
+
 Live Track Ships reads AREAS (every vessel inside its boxes); Live Track SALT reads a VESSEL LIST (the
 EnforcementVessels MMSIs, nationwide). aisstream gives each connection ONE subscription, a new one REPLACES the
 old, and an MMSI filter binds every box of it (measured 2026-10-30, 35_Dependencies/third_party/aisstream/SSOT.md

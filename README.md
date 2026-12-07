@@ -405,14 +405,28 @@ wrong or expired key) is not a failing feed: the request is asked again at once
 without it, one WARNING is logged, and that key is not sent again until a different
 one is set (0.2.36).
 
-## `saw_livetrack.ais` and `saw_livetrack.aisstream` - AIS, once per instance
+## `saw_livetrack.ais`, `saw_livetrack.openwaters` and `saw_livetrack.aisstream` - AIS, once per instance
 
 `saw_livetrack.ais` is the shape every AIS source yields (`Observation`, units in the field names, None
 for anything a transmitter left unavailable), the rate-of-turn decode (`rot_to_dps`), what a transmitter
 is (`object_kind`: vessel, net buoy, aid to navigation, base station, SAR aircraft, distress beacon) and the
 MMSI join table for static data (`StaticCache`). Moved from Live Track Ships in 0.2.19.
 
-`saw_livetrack.aisstream` reads [aisstream.io](https://aisstream.io) through one client per Home
+`saw_livetrack.openwaters` reads [Open Waters AIS](https://openwaters.io/ais/) through one client per Home
+Assistant instance (`shared(hass.data)`), with the same API the aisstream client had: an AREA connection, the
+union of every area consumer's boxes (`add_area`), and a VESSELS connection, the union of every list
+consumer's MMSIs, sent without a box (`add_vessels`), at most two per token. Observations go to the consumers
+whose boxes hold them (and whose list names them), labelled with that consumer's domain; each carries the
+service's credit line for its record in `extra["attribution"]`. Boxes go out as `[minLat, minLon, maxLat,
+maxLon]`, corners ordered; the service does not wrap the antimeridian, so a crossing box must come in split.
+A subscription replays the last known positions first (`snapshot`). `mint_token(session, seed)` asks the
+service for a free personal token for an Ed25519 key made on the instance (`new_key_seed()`): no account, no
+email, no expiry. Without a token a connection is anonymous: 100 square degrees and 10 MMSIs; with a personal
+token, 400 and 50 (`limits_for`, `area_sq_deg`, `Client.area_in_use`). No Home Assistant import; aiohttp only
+when it connects, `cryptography` only when a key is made (0.2.46).
+
+`saw_livetrack.aisstream` (ending: aisstream.io closed to new keys and stops on 31 December 2026; kept for one
+release so nothing pinned to it breaks) reads [aisstream.io](https://aisstream.io) through one client per Home
 Assistant instance (`shared(hass.data)`). aisstream gives each connection one subscription, and an MMSI
 filter applies to every box in it, so the client holds at most two connections per API key: an AREA
 subscription, the union of every area consumer's boxes (`add_area`), and a VESSELS subscription, the
@@ -424,7 +438,8 @@ own aisstream API key. No Home Assistant import; aiohttp only when it connects (
 
 Each consumer says which vessels it draws (`claim`) so another can leave them alone (`claimed_by_others`;
 `release`, and `remove` drops a consumer's claims), as on `adsb_poll`. A VESSELS consumer with no valid MMSI
-is refused, since aisstream would read an empty MMSI filter as none at all (0.2.20).
+is refused, since aisstream would read an empty MMSI filter as none at all (0.2.20). The Open Waters client
+keeps both rules.
 
 ## `saw_livetrack.enforcement_vessels` - the EnforcementVessels list
 
@@ -511,8 +526,12 @@ Aircraft positions (`saw_livetrack.adsb_poll`) are from **[adsb.fi](https://adsb
 and from **[adsb.lol](https://adsb.lol)** (ODbL v1.0) where a consumer asks it and for the hex
 request while adsb.fi is failing; each consumer credits the feeds it uses.
 
-Vessel positions (`saw_livetrack.aisstream`) are from **[aisstream.io](https://aisstream.io)**, which
-publishes no terms of use; each consumer credits it.
+Vessel positions (`saw_livetrack.openwaters`) are from **[Open Waters AIS](https://openwaters.io/ais/)**,
+which aggregates AISHub, volunteer receivers, BarentsWatch (NLOD), Fintraffic Digitraffic (CC BY 4.0) and
+others; each record carries the credit line its consumer displays. Personal use is free under the
+service's tiers; each data source keeps its own licence and attribution
+([openwaters.io/ais](https://openwaters.io/ais/#license)). Until 31 December 2026, `saw_livetrack.aisstream`
+reads **[aisstream.io](https://aisstream.io)**, which publishes no terms of use.
 
 Irish rail data (`saw_livetrack.irish_rail`) is from **Irish Rail** (irishrail.ie), which publishes its
 realtime API "as is" with no licence stated, and the timetable from the **[National Transport Authority](https://www.transportforireland.ie/transitData/PT_Data.html)**, CC BY 4.0, provided as is.
@@ -546,6 +565,7 @@ python -m unittest discover -s tests -p "test_gtfs_*.py"
 python -m unittest discover -s tests -p "test_enforcement_list.py"
 python -m unittest tests.test_adsb_poll
 python -m unittest tests.test_aisstream
+python -m unittest tests.test_openwaters
 python -m unittest tests.test_enforcement_vessels
 python -m unittest tests.test_zones
 python -m unittest tests.test_entur tests.test_shared_entur
