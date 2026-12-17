@@ -405,6 +405,16 @@ wrong or expired key) is not a failing feed: the request is asked again at once
 without it, one WARNING is logged, and that key is not sent again until a different
 one is set (0.2.36).
 
+## `saw_livetrack.adsbdb` - one route lookup per instance
+
+A route for an airline call sign from [adsbdb](https://www.adsbdb.com), through one client per Home Assistant instance
+(`shared(hass.data)`), because adsbdb counts requests per address, not per integration. `route(callsign)` answers from
+memory and queues an airline call sign not seen before (`any_shape=True`: any call sign of 4 to 8 letters and digits); `async_drain(session)` works the queue in the background, one request at
+a time, a second apart, at most 200 an hour, and pauses 15 minutes after an HTTP 429. `choose(...)` gives the route out
+only when it fits where the aircraft is. Publish `ATTRIBUTION` with it. Beside it: `aircraft_types` (a type
+designator's name), `airport_display` (the code and name to show) and `arrival` (an estimated arrival). No Home
+Assistant import; aiohttp only when it asks (0.2.47).
+
 ## `saw_livetrack.ais`, `saw_livetrack.openwaters` and `saw_livetrack.aisstream` - AIS, once per instance
 
 `saw_livetrack.ais` is the shape every AIS source yields (`Observation`, units in the field names, None
@@ -526,6 +536,11 @@ Aircraft positions (`saw_livetrack.adsb_poll`) are from **[adsb.fi](https://adsb
 and from **[adsb.lol](https://adsb.lol)** (ODbL v1.0) where a consumer asks it and for the hex
 request while adsb.fi is failing; each consumer credits the feeds it uses.
 
+Flight routes (`saw_livetrack.adsbdb`) are from **[adsbdb](https://www.adsbdb.com)**; its route data is the work of
+David Taylor (Edinburgh) and Jim Mason (Glasgow) and may not be copied or republished without David Taylor's
+permission. Nothing of it is in this package: each install asks for itself, keeps the answers in memory only, and
+credits them (`ATTRIBUTION`) on every aircraft that shows a route.
+
 Vessel positions (`saw_livetrack.openwaters`) are from **[Open Waters AIS](https://openwaters.io/ais/)**,
 which aggregates AISHub, volunteer receivers, BarentsWatch (NLOD), Fintraffic Digitraffic (CC BY 4.0) and
 others; each record carries the credit line its consumer displays. Personal use is free under the
@@ -564,6 +579,7 @@ python tests/test_aircraft_icons.py
 python -m unittest discover -s tests -p "test_gtfs_*.py"
 python -m unittest discover -s tests -p "test_enforcement_list.py"
 python -m unittest tests.test_adsb_poll
+python -m unittest tests.test_adsbdb
 python -m unittest tests.test_aisstream
 python -m unittest tests.test_openwaters
 python -m unittest tests.test_enforcement_vessels

@@ -187,6 +187,19 @@ Two submodules, deliberately separate:
                           MMSI; one cache and one worker per instance
                           (0.2.43; moved from Live Track Ships). NOT
                           imported here; aiohttp imported only when it asks.
+  saw_livetrack.adsbdb
+                          Routes from adsbdb, one call sign at a time, only
+                          those that fit where the aircraft is; one cache,
+                          one queue and one request limit per instance
+                          (0.2.47; moved from Live Track Aircraft). NOT
+                          imported here; aiohttp imported only when it asks.
+                          Data: David Taylor and Jim Mason, kept in memory
+                          only, credited on every aircraft that shows it.
+  saw_livetrack.aircraft_types, airport_display, arrival
+                          An aircraft type's name, an airport's shown code
+                          and name, and an estimated arrival (0.2.47; moved
+                          from Live Track Aircraft). NOT imported here; no
+                          dependencies.
 
 `amtraker` and `gtfs` import from `track`. Never the reverse.
 
@@ -224,4 +237,4 @@ from .amtraker import (  # noqa: F401
     speed_kmh,
 )
 
-__version__ = "0.2.46"
+__version__ = "0.2.47"
