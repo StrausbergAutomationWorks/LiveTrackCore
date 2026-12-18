@@ -340,6 +340,19 @@ class IceAirCallsign(unittest.TestCase):
                    "UX21A", "GXA UX21", "VELGXAUX21"):
             self.assertIsNone(el.ice_air_callsign(cs, "a8b479"), cs)
 
+    def test_nash(self):
+        # 0.2.47: NASH + 2 digits replaced VELUX in November 2026 (adsb.lol's daily data); a charter, then DHS's own 737.
+        for cs, hx in (("NASH53", "a36980"), ("NASH65", "a5d937"), (" nash10 ", "A3EC5C"), ("NASH21", "a00000"), ("NASH21", "afffff")):
+            self.assertEqual(el.ice_air_callsign(cs, hx), "NASH", cs)
+
+    def test_nash_us_hex_only(self):
+        for hx in ("743596", "c03a11", "b00000", "9fffff", "~a36980", "aa3410", None, ""):
+            self.assertIsNone(el.ice_air_callsign("NASH21", hx), hx)
+
+    def test_nash_oddities(self):
+        for cs in ("NASH", "NASH1", "NASH123", "NASH21A", "NASHMI1", "GNASH21", "NASH 21", "NAS21", "N21SH"):
+            self.assertIsNone(el.ice_air_callsign(cs, "a36980"), cs)
+
 
 if __name__ == "__main__":
     unittest.main()

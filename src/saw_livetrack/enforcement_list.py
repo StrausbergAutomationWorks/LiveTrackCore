@@ -77,12 +77,20 @@ CHARTER_LABEL = "ICE Air Charter?"
 #     out and VELUX21 back on N289GX; GXAUX41 on N837VA (Live Track SALT SSOT, 2026-10-31). Bare UX is also Air
 #     Europa's IATA code: the US-hex rule keeps its Spanish-registered tails out. The family is the prefix as
 #     broadcast; together the three are (VEL|GXA)?UX + 2 digits.
+#   NASH + 2 digits (0.2.47, 2026-12-17): VELUX's successor. Measured in adsb.lol's daily data (ODbL), 2026-10-29 to
+#     12-16: none before 2 November, then 2,070 flights by 37 aircraft, every one on the list (35 ICE Air charters, DHS's
+#     own N476US and N478US), while VELUX went from about 70 flights a day to none. N319NV broadcast VELUX53, GXAUX53 and
+#     NASH53 in one flight; seven of the eight flights that mixed NASH with an older family kept the number. On 16
+#     December, in all 72,086 aircraft received worldwide, nobody else flew NASH + 2 digits (an Air Tractor flew
+#     NASHMI1). No published source names it: the evidence is the measurement. One digit, or a letter after the two,
+#     was seen three times and is not matched.
 ICE_AIR_CALLSIGNS = (
     ("VELUX", re.compile(r"^VELUX\d{2}$")),
     ("GXAUX", re.compile(r"^GXAUX\d{2}$")),
     ("UX", re.compile(r"^UX\d{2}$")),
     ("TYSON", re.compile(r"^TYSON\d{2}$")),
     ("TYS", re.compile(r"^TYS\d{1,4}$")),
+    ("NASH", re.compile(r"^NASH\d{2}$")),
 )
 # The label every consumer prints while a flight broadcasts one of them (Lee 2026-10-29 22:25, decision 1).
 CHARTER_FLIGHT_LABEL = "ICE Air Charter"
@@ -91,7 +99,7 @@ _US_HEX = (0xA00000, 0xAFFFFF)
 
 
 def ice_air_callsign(callsign, hex_id) -> str | None:
-    """The family ("VELUX", "GXAUX", "UX", "TYSON" or "TYS") when this flight broadcasts ICE Air's call sign, else None.
+    """The family ("VELUX", "GXAUX", "UX", "TYSON", "TYS" or "NASH") when this flight broadcasts ICE Air's call sign, else None.
 
     Per flight only: it says nothing about the airframe's next flight. None for a non-US hex or AA3410."""
     h = norm_hex(hex_id)
