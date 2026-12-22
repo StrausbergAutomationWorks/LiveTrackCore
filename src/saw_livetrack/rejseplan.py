@@ -32,6 +32,10 @@ aimed time, which also settles the date and which of a number's variants it is; 
 their leading zeros. Lokaltog's numbers do not match (its feed was renumbered 2026-12-14), so a feed may be joined by stop
 and aimed time alone, by the majority of the calls that have a candidate (138 of 139, MEASURED); an unknown platform code
 stands for its station, its first 7 digits.
+
+ACROSS A RESTART (LiveFeed). A message is gone from the subscription once read, so what one entry has received is kept in
+LIVE_FILE, one per dataset: every SAVE_S while it changes, and when the consumer says so (unload, shutdown). Moved from
+Live Track Intercity Rail in 0.2.49, its second user being Live Track Commuter Rail.
 """
 
 from __future__ import annotations
@@ -49,6 +53,7 @@ import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
+from collections import deque
 from typing import Any, Iterable, Mapping
 from zoneinfo import ZoneInfo
 
@@ -100,6 +105,11 @@ CHAIN_GAP_S = 30 * 60
 LATE_WINDOW_S = 6 * 3600.0
 # Live times of a journey not heard of for this long are dropped.
 FORGET_S = 12 * 3600.0
+# One entry's live times on disk, by dataset number, written again at most this often while they change.
+LIVE_FILE = "saw_rejseplan_live_%s.json"
+SAVE_S = 300.0
+# Messages waiting for a poll. A 30-minute backlog of NT's feed is about 1,100 (MEASURED: 0.6 a second).
+INBOX_MAX = 20000
 _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 
@@ -518,6 +528,78 @@ class LiveTimes:
                 self.journeys[k] = j
                 n += 1
         return n
+
+
+class LiveFeed:
+    """The live times of one subscription, between its reader (`inbox`, appended to on the event loop) and the poll
+    (`take`, in an executor thread). One per config entry: two feeds of one dataset would write one file.
+
+        feed = LiveFeed("801", storage_dir)
+        reader = FeedReader(session, ..., on_message=feed.inbox.append)
+        runs, skipped = runs_now(index, feed.take(now), now)
+
+    take() and save() hold one lock, so a save at shutdown waits for a poll still reading. The times take() returns are
+    the feed's own, not a copy: use them before the next take()."""
+
+    def __init__(self, dataset: str, storage_dir: str | None) -> None:
+        self.dataset = str(dataset)
+        self.inbox: deque[bytes] = deque(maxlen=INBOX_MAX)
+        self.times = LiveTimes()
+        self.bad = 0
+        self._path = os.path.join(storage_dir, LIVE_FILE % self.dataset) if storage_dir else None
+        self._loaded = False
+        self._saved_at = 0.0
+        self._lock = threading.Lock()
+
+    def take(self, now: float) -> LiveTimes:
+        """Everything received so far, merged. Blocking (the first call reads the file, some write it)."""
+        with self._lock:
+            self._take(now)
+            if self.times.changed and now - self._saved_at >= SAVE_S:
+                self._save(now)
+            return self.times
+
+    def save(self, now: float) -> None:
+        """Take what is waiting and write the live times down. Blocking; a failure costs only what a restart would have
+        kept."""
+        with self._lock:
+            self._take(now)
+            if self.times.changed:
+                self._save(now)
+
+    def _take(self, now: float) -> None:
+        self._load(now)
+        while self.inbox:
+            try:
+                self.times.apply(parse_et(self.inbox.popleft()), now)
+            except ValueError:
+                self.bad += 1
+        self.times.forget(now)
+
+    def _load(self, now: float) -> None:
+        if self._loaded:
+            return
+        self._loaded, self._saved_at = True, now
+        if self._path is None:
+            return
+        try:
+            with open(self._path, encoding="utf-8") as fh:
+                self.times.load(json.load(fh), now)
+        except (OSError, ValueError):
+            pass
+
+    def _save(self, now: float) -> None:
+        self._saved_at = now
+        if self._path is None:
+            return
+        tmp = self._path + ".tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(self.times.dump(), fh, separators=(",", ":"))
+            os.replace(tmp, self._path)
+            self.times.changed = False
+        except OSError:
+            pass
 
 
 class Index:

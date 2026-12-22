@@ -423,7 +423,8 @@ and live times (SIRI-ET, one dataset per railroad).
 `rejseplan.RejseplanClient(cache_dir)` fetches the timetable once per Home Assistant instance, keeps only the railroads
 in `FEEDS` and their replacement buses in `saw_rejseplan_rail.sqlite` (15 MB of a 52 MB download, which is deleted) and
 asks once a day whether there is a newer one. `load_table(path, feed, today)` gives one railroad's trains, `LiveTimes`
-holds what the messages said (each message carries only what changed, so it is saved and loaded across restarts),
+holds what the messages said (each message carries only what changed, so it is saved and loaded across restarts:
+`LiveFeed(dataset, storage_dir)` does both, with an `inbox` for the reader below and `take(now)` for the poll, 0.2.49),
 `Index` joins a message's train to the timetable's, and `runs_now(...)` gives the trains on the way with their times
 corrected. Publish `ATTRIBUTION` with it.
 

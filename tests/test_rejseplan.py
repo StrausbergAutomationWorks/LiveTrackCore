@@ -13,6 +13,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import types
 import unittest
 import urllib.error
@@ -271,6 +272,85 @@ class Placing(unittest.TestCase):
 
     def test_no_timetable(self):
         self.assertEqual(r.runs_now(r.Index({}), r.LiveTimes(), 0)[1], {"no_timetable": 1})
+
+
+class Feed(unittest.TestCase):
+    """LiveFeed: from the reader's messages to the poll, and across a restart."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.msgs = [m[1].encode() for m in MSGS["789"]]
+        self.now = float(MSGS["789"][-1][0])
+
+    def feed(self):
+        return r.LiveFeed("789", self.dir)
+
+    def path(self):
+        return os.path.join(self.dir, "saw_rejseplan_live_789.json")
+
+    def test_the_inbox_is_emptied_into_the_times(self):
+        f = self.feed()
+        f.inbox.extend(self.msgs)
+        want = r.LiveTimes()
+        for m in self.msgs:
+            want.apply(r.parse_et(m), self.now)
+        self.assertEqual(f.take(self.now).journeys, want.journeys)
+        self.assertEqual((len(f.inbox), f.bad), (0, 0))
+
+    def test_a_bad_message_is_counted_and_the_rest_read(self):
+        f = self.feed()
+        f.inbox.extend([b"not xml", b"<!DOCTYPE x><Siri/>", self.msgs[0]])
+        self.assertTrue(f.take(self.now).journeys)
+        self.assertEqual(f.bad, 2)
+
+    def test_what_was_received_survives_a_restart(self):
+        f = self.feed()
+        f.inbox.extend(self.msgs[:-1])
+        f.take(self.now)
+        self.assertFalse(os.path.exists(self.path()))       # not at every poll
+        f.inbox.append(self.msgs[-1])
+        f.save(self.now)                                    # takes what was still waiting
+        self.assertEqual(os.listdir(self.dir), ["saw_rejseplan_live_789.json"])
+        with open(self.path(), encoding="utf-8") as fh:
+            self.assertEqual(sorted(json.load(fh)), ["journeys", "v"])      # Intercity Rail 0.1.9's format
+        self.assertEqual(self.feed().take(self.now + 60).journeys, f.times.journeys)
+
+    def test_written_while_it_changes_and_not_otherwise(self):
+        f = self.feed()
+        f.take(self.now)
+        f.inbox.append(self.msgs[0])
+        f.take(self.now + r.SAVE_S - 1)
+        self.assertFalse(os.path.exists(self.path()))
+        f.take(self.now + r.SAVE_S)
+        self.assertTrue(os.path.exists(self.path()))
+        os.remove(self.path())
+        f.take(self.now + 3 * r.SAVE_S)
+        f.save(self.now + 3 * r.SAVE_S)
+        self.assertFalse(os.path.exists(self.path()))       # nothing new to write
+
+    def test_a_damaged_file_and_a_missing_folder_cost_nothing_else(self):
+        with open(self.path(), "w", encoding="utf-8") as fh:
+            fh.write("{")
+        f = self.feed()
+        f.inbox.append(self.msgs[0])
+        self.assertTrue(f.take(self.now).journeys)
+        for where in (os.path.join(self.dir, "gone"), None):
+            f = r.LiveFeed("789", where)
+            f.inbox.append(self.msgs[0])
+            f.save(self.now)
+            self.assertTrue(f.times.journeys)
+
+    def test_a_save_waits_for_the_poll(self):
+        f = self.feed()
+        f.inbox.extend(self.msgs)
+        with f._lock:
+            t = threading.Thread(target=f.save, args=(self.now,))
+            t.start()
+            t.join(0.05)
+            self.assertTrue(t.is_alive())
+        t.join(5)
+        self.assertTrue(os.path.exists(self.path()))
 
 
 class Client(unittest.TestCase):

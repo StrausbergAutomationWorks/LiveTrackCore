@@ -202,7 +202,8 @@ Two submodules, deliberately separate:
                           dependencies.
   saw_livetrack.rejseplan Denmark's trains (0.2.48): Rejseplanen's national
                           GTFS timetable cut down to one railroad and kept in
-                          one cache, and SIRI-ET live times laid over it. NOT
+                          one cache, and SIRI-ET live times laid over it,
+                          kept across a restart (LiveFeed, 0.2.49). NOT
                           imported here; Rejseplanen's data, CC BY 4.0.
   saw_livetrack.dataudveksleren
                           Reads one subscription of Vejdirektoratet's
@@ -246,4 +247,4 @@ from .amtraker import (  # noqa: F401
     speed_kmh,
 )
 
-__version__ = "0.2.48"
+__version__ = "0.2.49"

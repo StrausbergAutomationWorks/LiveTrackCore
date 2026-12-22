@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "saw-livetrack"
-version = "0.2.48"
+version = "0.2.49"
 description = "Shared code for the Live Track Home Assistant integrations: fix tracking, GTFS and GTFS-Realtime, time zones from a coordinate, shared clients for the rail feeds of Finland, Spain, New South Wales, Victoria, Norway, Sweden, Ireland, the Netherlands and Denmark, Western Australia's timetable, aircraft marker icons, the EnforcementAircraft and EnforcementVessels list readers, one shared ADS-B poll, the FAA aircraft registry, one shared Open Waters AIS client, and an Amtraker API client"
 readme = "README.md"
 requires-python = ">=3.11"
