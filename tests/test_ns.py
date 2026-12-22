@@ -6,6 +6,7 @@ vehicle read of 2026-11-11 09:30Z, NS's SpoorKaart and OVapi's timetable of that
 read) and OVapi's train updates of 09:05Z (cut likewise). The network is a fake.
 Run:  python tests/test_ns.py  -> exit 0
 """
+import datetime as dt
 import gzip
 import io
 import json
@@ -274,7 +275,7 @@ check("timetable: a station whose called stop has no name takes its area's other
 
 ups = ns.parse_updates(UPDATES)
 check("updates: OVapi's trip ids are the timetable's (cut to the fixture's trips)",
-      len(ups) > 100 and all(t in CUT["trips"] for t in ups))
+      len(ups) > 100 and all(t in CUT["trips"] and len(d) == 8 for t, d in ups))
 fm = pb.FeedMessage()
 fm.header.gtfs_realtime_version = "2.0"
 e = fm.entity.add(id="1")
@@ -285,7 +286,7 @@ u = e.trip_update.stop_time_update.add(stop_id="p2")
 u.arrival.time = int(day + 87000 + 240)
 small_ups = ns.parse_updates(fm.SerializeToString())
 c1 = small.calls("t1", day)
-ns.apply_updates(c1, small_ups["t1"], small.stop_index("t1"), small.stops)
+ns.apply_updates(c1, ns.updates_for(small_ups, "t1", "20261111"), small.stop_index("t1"), small.stops)
 check("updates: a platform's update joins its call through the stop area",
       c1[0].get("expected_departure") == day + 36000 + 240)
 idx, eta, delay = ns.next_call(c1, day + 36300)
@@ -340,6 +341,75 @@ with tempfile.TemporaryDirectory() as tmp:
           by["1126"]["trip_id"] and by["1126"]["calls"] and by["1126"]["path"][0] == "EHV")
     check("client: delays from the updates (read on first use, never beside the timetable's download)",
           net.count(ns.TRAIN_UPDATES_URL) == 1 and any(t.get("updated") for t in ic))
+    # 2026-12-22: OVapi listed trips for today and for tomorrow under one trip_id, and the map showed 1,440 minutes.
+    fm = pb.FeedMessage.FromString(UPDATES)
+    for e in list(fm.entity):
+        e2 = fm.entity.add()
+        e2.CopyFrom(e)
+        e2.id += "-next"
+        t = e2.trip_update.trip
+        t.start_date = (dt.datetime.strptime(t.start_date, "%Y%m%d") + dt.timedelta(days=1)).strftime("%Y%m%d")
+        for u in e2.trip_update.stop_time_update:
+            for ev in (u.arrival, u.departure):
+                if ev.time:
+                    ev.time += 86400
+    with tempfile.TemporaryDirectory() as tmp2:
+        for f in os.listdir(tmp):
+            with open(os.path.join(tmp, f), "rb") as a, open(os.path.join(tmp2, f), "wb") as b:
+                b.write(a.read())
+        both = client(Net({ns.VEHICLE_URL: VEHICLE, ns.CARRIER_URL: carrier, ns.TRAIN_UPDATES_URL: fm.SerializeToString()}),
+                      Clock(T0), tmp2).snapshot()
+    one = {t["number"]: ns.next_call(t.get("calls") or [], T0) for t in ic + spr}
+    two = {t["number"]: ns.next_call(t.get("calls") or [], T0) for t in both["intercity"] + both["commuter"]}
+    check("client: tomorrow's entry for the same trip_id changes no train's next stop, time or delay",
+          one == two and sum(t.get("updated", False) for t in ic + spr) > 50
+          and max(abs(d or 0) for _, _, d in two.values()) < 7200)
+    # 2026-12-22: NS's feed called IC27 2727 a Sprinter. The timetable's line decides; NS's type only without a line.
+    with tempfile.TemporaryDirectory() as tmp3:
+        for f in os.listdir(tmp):
+            with open(os.path.join(tmp, f), "rb") as a, open(os.path.join(tmp3, f), "wb") as b:
+                b.write(a.read())
+        cut = json.loads(json.dumps(CUT))
+        spr_no = next(t["number"] for t in spr if t.get("trip_id"))
+        for no, line in (("1126", "IC11"), (spr_no, "S44")):
+            cut["routes"][cut["trips"][by[no]["trip_id"]][1]][1] = line
+        with gzip.open(os.path.join(tmp3, ns.TIMETABLE_NAME + ".json.gz"), "wt", encoding="utf-8") as fh:
+            json.dump(cut, fh)
+        body = json.loads(VEHICLE)["payload"]["treinen"]
+        swap = {"1126": "SPR", spr_no: "IC"}
+        for r in body:
+            r["type"] = swap.get(str(r["treinNummer"]), r["type"])
+        lost = json.loads(json.dumps(body))
+        for r in lost:
+            if str(r["treinNummer"]) in swap:
+                r["lat"], r["lng"] = 53.40, 4.90           # out at sea: near no trip's path
+        net3, clk3 = Net({ns.VEHICLE_URL: vehicle_body(body), ns.CARRIER_URL: carrier, ns.TRAIN_UPDATES_URL: UPDATES}), Clock(T0)
+        c3 = client(net3, clk3, tmp3)
+        where = lambda sn: {t["number"]: (k, t["type"], t.get("feed_type"), "calls" in t) for k in sn for t in sn[k] if t["number"] in swap}
+        w1 = where(c3.snapshot())
+        net3.routes[ns.VEHICLE_URL] = vehicle_body(lost)
+        clk3.t += 60
+        w2 = where(c3.snapshot(force=True))
+        clk3.t += ns.SETTLED_KEEP_S + 60
+        net3.routes[ns.VEHICLE_URL] = vehicle_body([r for r in lost if str(r["treinNummer"]) not in swap])
+        c3.snapshot(force=True)
+        net3.routes[ns.VEHICLE_URL] = vehicle_body(lost)
+        clk3.t += 60
+        w3 = where(c3.snapshot(force=True))
+        alone = client(Net({ns.VEHICLE_URL: vehicle_body(body), ns.TRAIN_UPDATES_URL: UPDATES}), Clock(T0), tmp3,
+                       {"commuter": KEY_A}).snapshot()
+    check("line over type: an IC line called SPR goes to intercity as IC, an S line called IC to commuter as SPR",
+          w1 == {"1126": ("intercity", "IC", "SPR", True), spr_no: ("commuter", "SPR", "IC", True)})
+    check("line over type: a train whose timetable match is lost stays where its line put it",
+          w2 == {"1126": ("intercity", "IC", "SPR", False), spr_no: ("commuter", "SPR", "IC", False)})
+    check("line over type: a number long out of the feed starts anew, by the feed's type",
+          w3 == {"1126": ("commuter", "SPR", None, False), spr_no: ("intercity", "IC", None, False)})
+    check("line over type: with one consumer, the other's trains are left out",
+          set(alone) == {"commuter"} and spr_no in {t["number"] for t in alone["commuter"]}
+          and "1126" not in {t["number"] for t in alone["commuter"]})
+    check("settled_type: the line, else what held, else the feed; a regional train as it came",
+          [ns.settled_type("SPR", "IC27"), ns.settled_type("IC", "S41", "IC"), ns.settled_type("SPR", None, "IC"),
+           ns.settled_type("SPR", "Sprinter"), ns.settled_type("ARR", "RE5")] == ["IC", "SPR", "IC", "SPR", "ARR"])
     check("client: no timetable or SpoorKaart download when both on disk are fresh",
           net.count(ns.TIMETABLE_URL) == 0 and net.count(ns.SPOORKAART_URL) == 0)
     check("client: the key travels in Ocp-Apim-Subscription-Key",

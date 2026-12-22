@@ -11,6 +11,10 @@ by the feed's own `type` (Lee 2026-11-11 ~03:00 CST, "Build, ship, publish and d
                        from the OVapi timetable's agency for the train number: `arriva` (Arriva, RRReis Arriva,
                        Blauwnet Arriva), `keolis` (Blauwnet Keolis, RRReis Keolis); the brand rides along (Lee 03:1x)
 
+THE LINE OVER THE TYPE (0.2.50, decided 2026-12-22; settled_type): where the timetable names an NS train's line, the line
+decides, IC and ICD to intercity and S to commuter, and `type` is set to match, NS's own kept as `feed_type`. MEASURED
+2026-12-22: the feed gave IC27 2727 `SPR`, while NS's own journey answer calls it an Intercity.
+
 Provider: 35_Dependencies/third_party/ns-api/SSOT.md (no product terms; 300 requests / 5 min documented on the
 Reisinformatie API; one subscription per account, so a key per user) and 35_Dependencies/third_party/ovapi/SSOT.md
 (the timetable CC0; one server for the timetable and the realtime, so fetch rarely and back off on 429). Measurements:
@@ -93,6 +97,7 @@ TIME_ZONE = "Europe/Amsterdam"
 
 INTERCITY = "intercity"
 COMMUTER = "commuter"
+SETTLED_KEEP_S = 1800  # a number out of the feed this long starts anew: numbers run again the next day
 CONSUMERS = (INTERCITY, COMMUTER)
 TYPE_CONSUMER = {"IC": INTERCITY, "SPR": COMMUTER, "ARR": INTERCITY}
 
@@ -683,7 +688,9 @@ class TimetableData:
 
 
 def parse_updates(raw):
-    """OVapi's trainUpdates.pb -> {trip_id: [(stop_id, arrival epoch or None, departure epoch or None, skipped)]}.
+    """OVapi's trainUpdates.pb -> {(trip_id, start_date): [(stop_id, arrival epoch or None, departure epoch or None,
+    skipped)]}. BY DAY: one trip_id can be there for today AND tomorrow (2,469 were on 2026-12-22, none on 2026-11-11);
+    kept by trip_id alone, tomorrow's times replaced today's and the train read 1,440 minutes late.
     Needs the `gtfs` extra (gtfs-realtime-bindings); raises FeedUnavailable on an undecodable body."""
     from .gtfs.realtime import decode
     feed = decode(raw)
@@ -702,8 +709,16 @@ def parse_updates(raw):
             a = s.arrival.time if s.HasField("arrival") and s.arrival.time else None
             d = s.departure.time if s.HasField("departure") and s.departure.time else None
             rows.append((s.stop_id.strip(), a, d, s.schedule_relationship == 1))
-        out[tid] = rows
+        out[(tid, tu.trip.start_date.strip())] = rows
     return out
+
+
+def updates_for(ups, tid, ymd):
+    """The update rows of trip `tid` on service date `ymd` (YYYYMMDD): that day's, else ones that name no day; or None."""
+    if not ups:
+        return None
+    rows = ups.get((tid, ymd))
+    return rows if rows is not None else ups.get((tid, ""))
 
 
 def apply_updates(calls, rows, index, stops):
@@ -876,6 +891,15 @@ def line_shape(line):
         if s.startswith(prefix) and s[len(prefix):].isdigit():
             return shape
     return None
+
+
+def settled_type(feed_type, line, held=None):
+    """The type ("IC", "SPR") an NS train is routed and drawn by: its line's (IC and ICD lines IC, S lines SPR), else the
+    one its line settled before (`held`: a lost timetable match must not move a train between two integrations), else the
+    feed's. A type that is not NS's own (ARR) is returned as it came."""
+    if feed_type not in ("IC", "SPR"):
+        return feed_type
+    return {"pill": "IC", "disc": "SPR"}.get(line_shape(line)) or held or feed_type
 
 
 def _ringed(fill, tier):
@@ -1126,6 +1150,7 @@ class NsClient:
         self._updates_tag = {}
         self._updates_retry = 0.0
         self._loaded = False
+        self._settled = {}  # NS number -> (type its line settled, when last in the feed)
         self._carriers = {}
         self._carrier_retry = 0.0
         self._busy = set()
@@ -1500,14 +1525,14 @@ class NsClient:
                                         and now - self._updates_at <= UPDATES_HOLD_S) else None
             out = {c: [] for c in wanted}
             today = dt.datetime.fromtimestamp(now, self._tz).date()  # the Dutch calendar day (THE SWITCH)
+            self._settled = {n: v for n, v in self._settled.items() if now - v[1] <= SETTLED_KEEP_S}
             if INTERCITY in wanted:
                 self._carriers_for([tr["number"] for tr in trains if tr["type"] == "ARR"], now)
             for tr in trains:
-                consumer = TYPE_CONSUMER.get(tr["type"])
-                if consumer is None:
+                if tr["type"] not in TYPE_CONSUMER:
                     self._count("unknown_type")
                     continue
-                if consumer not in out:
+                if tr["type"] == "ARR" and TYPE_CONSUMER["ARR"] not in out:
                     continue
                 rec = dict(tr)
                 match = tt.trip_for(tr["number"], now, self._tz) if tt is not None else None
@@ -1515,6 +1540,18 @@ class NsClient:
                     self._count("trip_far_from_fix")
                     match = None
                 op = OP_NS if tr["type"] in ("IC", "SPR") else None
+                if op is not None:
+                    line = (tt.routes.get(tt.trips[match[0]][1]) or ["", ""])[1] if match is not None else None
+                    held = self._settled.get(tr["number"])
+                    rec["type"] = settled_type(tr["type"], line, held[0] if held else None)
+                    if held or line_shape(line) is not None:
+                        self._settled[tr["number"]] = (rec["type"], now)
+                    if rec["type"] != tr["type"]:
+                        rec["feed_type"] = tr["type"]
+                        self._count("line_over_type")
+                consumer = TYPE_CONSUMER[rec["type"]]
+                if consumer not in out:
+                    continue
                 rec["lines_live"] = today >= LINES_FROM
                 if match is not None:
                     tid, ymd, base = match
@@ -1522,11 +1559,12 @@ class NsClient:
                     t = tt.trips[tid]
                     route = tt.routes.get(t[1]) or ["", "", ""]
                     calls = tt.calls(tid, base)
-                    if ups is not None and tid in ups:
-                        apply_updates(calls, ups[tid], tt.stop_index(tid), tt.stops)
+                    rows = updates_for(ups, tid, ymd)
+                    if rows is not None:
+                        apply_updates(calls, rows, tt.stop_index(tid), tt.stops)
                     rec.update({"trip_id": tid, "service_date": ymd, "agency": agency, "brand": brand,
                                 "route_name": route[1], "route_long": route[2], "headsign": t[3],
-                                "calls": calls, "path": tt.path(tid), "updated": ups is not None and tid in ups})
+                                "calls": calls, "path": tt.path(tid), "updated": rows is not None})
                     if op is None:
                         op = company
                 note = line_note(rec, today)
