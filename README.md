@@ -415,6 +415,23 @@ only when it fits where the aircraft is. Publish `ATTRIBUTION` with it. Beside i
 designator's name), `airport_display` (the code and name to show) and `arrival` (an estimated arrival). No Home
 Assistant import; aiohttp only when it asks (0.2.47).
 
+## `saw_livetrack.rejseplan` and `saw_livetrack.dataudveksleren` - Denmark's trains
+
+Denmark publishes no train positions. It publishes one national timetable (Rejseplanen's GTFS, with every train's line)
+and live times (SIRI-ET, one dataset per railroad).
+
+`rejseplan.RejseplanClient(cache_dir)` fetches the timetable once per Home Assistant instance, keeps only the railroads
+in `FEEDS` and their replacement buses in `saw_rejseplan_rail.sqlite` (15 MB of a 52 MB download, which is deleted) and
+asks once a day whether there is a newer one. `load_table(path, feed, today)` gives one railroad's trains, `LiveTimes`
+holds what the messages said (each message carries only what changed, so it is saved and loaded across restarts),
+`Index` joins a message's train to the timetable's, and `runs_now(...)` gives the trains on the way with their times
+corrected. Publish `ATTRIBUTION` with it.
+
+`dataudveksleren.FeedReader(session, tenant, client, secret, dataset, subscription, on_message)` empties one subscription into
+`on_message(body)` over HTTPS, with the user's own service account from [Dataudveksleren](https://du-portal-ui.dataudveksler.app.vd.dk);
+`check(...)` says before setup whether the four values work. A message is gone from the subscription once read, so each
+Home Assistant needs a subscription of its own (0.2.48).
+
 ## `saw_livetrack.ais`, `saw_livetrack.openwaters` and `saw_livetrack.aisstream` - AIS, once per instance
 
 `saw_livetrack.ais` is the shape every AIS source yields (`Observation`, units in the field names, None

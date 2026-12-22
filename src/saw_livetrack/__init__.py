@@ -200,11 +200,20 @@ Two submodules, deliberately separate:
                           and name, and an estimated arrival (0.2.47; moved
                           from Live Track Aircraft). NOT imported here; no
                           dependencies.
+  saw_livetrack.rejseplan Denmark's trains (0.2.48): Rejseplanen's national
+                          GTFS timetable cut down to one railroad and kept in
+                          one cache, and SIRI-ET live times laid over it. NOT
+                          imported here; Rejseplanen's data, CC BY 4.0.
+  saw_livetrack.dataudveksleren
+                          Reads one subscription of Vejdirektoratet's
+                          Dataudveksleren over HTTPS, with the user's own
+                          service account (0.2.48). NOT imported here; no
+                          aiohttp import, the caller's session is used.
 
 `amtraker` and `gtfs` import from `track`. Never the reverse.
 
 Not affiliated with Amtrak, VIA Rail Canada, Brightline, VR, Fintraffic, Renfe,
-Transport for NSW or Transport Victoria.
+Transport for NSW, Transport Victoria, Rejseplanen or Vejdirektoratet.
 """
 
 from .track import (  # noqa: F401
@@ -237,4 +246,4 @@ from .amtraker import (  # noqa: F401
     speed_kmh,
 )
 
-__version__ = "0.2.47"
+__version__ = "0.2.48"
