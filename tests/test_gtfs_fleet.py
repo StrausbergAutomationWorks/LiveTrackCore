@@ -20,7 +20,7 @@ from saw_livetrack.gtfs.realtime import Obs  # noqa: E402
 const = fleet_mod   # the defaults moved from the integration's const.py
 
 T = datetime(2026, 10, 2, 7, 0, 0, tzinfo=timezone.utc)
-LAT, LON = 41.880, -87.950
+LAT, LON = 41.880, -87.630
 
 
 def ob(vid="8528", dlat=0.0, t=0, in_service=True, train="47", line="UP-W",

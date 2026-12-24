@@ -41,7 +41,7 @@ class VehicleTime(unittest.TestCase):
 
 class PositionOf(unittest.TestCase):
     def test_six_decimals(self):
-        lat, lon = realtime.position_of(one(lat=41.860511779785156, lon=-87.95))
+        lat, lon = realtime.position_of(one(lat=41.860511779785156, lon=-87.63))
         self.assertEqual(lat, round(lat, 6))
         self.assertAlmostEqual(lat, 41.860512, places=5)
 

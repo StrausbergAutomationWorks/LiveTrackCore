@@ -226,7 +226,7 @@ class DistillV3(unittest.TestCase):
 
 
 T0 = 1_000_000.0
-LAT, LON = 41.880, -87.950
+LAT, LON = 41.880, -87.630
 FAR = {"v": V, "stop_pos": {"S": [LAT + 0.004, LON]}}     # ~445 m north
 NEAR = {"v": V, "stop_pos": {"S": [LAT + 0.002, LON]}}    # ~222 m north
 

@@ -52,7 +52,7 @@ class Session:
         return r
 
 
-def rec(h, lat=41.9, lon=-87.9, **kw):
+def rec(h, lat=41.88, lon=-87.63, **kw):
     r = {"hex": h, "lat": lat, "lon": lon, "seen_pos": 1.0, "alt_baro": 3000, "gs": 120, "track": 90}
     r.update(kw)
     return r
@@ -158,7 +158,7 @@ class TestHexRound(unittest.TestCase):
         self.assertIsNotNone(p.backoff.remaining(ap.FI))
         self.assertIsNotNone(p.backoff.remaining(ap.LOL))    # 0.2.24: this answer refuses every URL, the fallback's too
         with self.assertRaises(ap.SourceError):
-            run(p.circle(s, 41.9, -87.9, 56, 1000.0, sources=ap.FI_ONLY))
+            run(p.circle(s, 41.88, -87.63, 56, 1000.0, sources=ap.FI_ONLY))
         self.assertEqual(len(s.asked), 2)    # the circle was never requested
         clock.t += 61
         self.assertTrue(run(p.hex_round(s, 1000.0)).startswith("waiting"))
@@ -190,20 +190,20 @@ class TestCircle(unittest.TestCase):
     def test_identical_circle_asked_once(self):
         p, clock, _ = make()
         s = Session(lambda u: Resp(200, payload(rec("a1b2c3"))))
-        a = run(p.circle(s, 41.89501, -87.99461, 56.0, 1000.0))
-        b = run(p.circle(s, 41.89502, -87.99459, 56.0, 1000.0))
+        a = run(p.circle(s, 41.87811, -87.62981, 56.0, 1000.0))
+        b = run(p.circle(s, 41.87812, -87.62979, 56.0, 1000.0))
         self.assertEqual(len(s.asked), 1)
         self.assertEqual(a, b)
         clock.t += ap.CIRCLE_SHARE_S + 0.1
-        run(p.circle(s, 41.89501, -87.99461, 56.0, 1000.0))
+        run(p.circle(s, 41.87811, -87.62981, 56.0, 1000.0))
         self.assertEqual(len(s.asked), 2)
 
     def test_different_circles_and_sources_are_separate(self):
         p, _, _ = make()
         s = Session(lambda u: Resp(200, payload()))
-        run(p.circle(s, 41.9, -87.9, 56, 1000.0))
-        run(p.circle(s, 41.9, -87.9, 100, 1000.0))
-        run(p.circle(s, 41.9, -87.9, 56, 1000.0, sources=ap.FI_ONLY))
+        run(p.circle(s, 41.88, -87.63, 56, 1000.0))
+        run(p.circle(s, 41.88, -87.63, 100, 1000.0))
+        run(p.circle(s, 41.88, -87.63, 56, 1000.0, sources=ap.FI_ONLY))
         self.assertEqual(len(s.asked), 3)
 
     def test_concurrent_identical_waits_for_one(self):
@@ -211,8 +211,8 @@ class TestCircle(unittest.TestCase):
         s = Session(lambda u: Resp(200, payload(rec("a1b2c3"))))
 
         async def both():
-            return await asyncio.gather(p.circle(s, 41.9, -87.9, 56, 1000.0),
-                                        p.circle(s, 41.9, -87.9, 56, 1000.0))
+            return await asyncio.gather(p.circle(s, 41.88, -87.63, 56, 1000.0),
+                                        p.circle(s, 41.88, -87.63, 56, 1000.0))
         r1, r2 = run(both())
         self.assertEqual(len(s.asked), 1)
         self.assertEqual(r1, r2)
@@ -222,37 +222,37 @@ class TestCircle(unittest.TestCase):
         s = Session(lambda u: Resp(503, {}))
         for _ in range(2):
             with self.assertRaises(ap.SourceError):
-                run(p.circle(s, 41.9, -87.9, 56, 1000.0, sources=ap.FI_ONLY))
+                run(p.circle(s, 41.88, -87.63, 56, 1000.0, sources=ap.FI_ONLY))
         self.assertEqual(len(s.asked), 1)
 
     def test_falls_through_and_fi_only_never_asks_lol(self):
         p, _, _ = make()
         s = Session(lambda u: Resp(503, {}) if "adsb.fi" in u else Resp(200, payload(rec("a1b2c3"))))
-        name, obs = run(p.circle(s, 41.9, -87.9, 56, 1000.0))
+        name, obs = run(p.circle(s, 41.88, -87.63, 56, 1000.0))
         self.assertEqual(name, ap.LOL)
         p2, _, _ = make()
         s2 = Session(lambda u: Resp(503, {}) if "adsb.fi" in u else Resp(200, payload()))
         with self.assertRaises(ap.SourceError):
-            run(p2.circle(s2, 41.9, -87.9, 56, 1000.0, sources=ap.FI_ONLY))
+            run(p2.circle(s2, 41.88, -87.63, 56, 1000.0, sources=ap.FI_ONLY))
         self.assertFalse(any("adsb.lol" in u for u in s2.asked))
 
     def test_short_answer_tries_next_and_both_short_believed(self):
         p, _, _ = make()
         s = Session(lambda u: Resp(200, payload(rec("a1b2c3"))) if "adsb.fi" in u
                     else Resp(200, payload(rec("a1b2c3"), rec("a1b2c4"))))
-        name, obs = run(p.circle(s, 41.9, -87.9, 56, 1000.0, min_expected=10))
+        name, obs = run(p.circle(s, 41.88, -87.63, 56, 1000.0, min_expected=10))
         self.assertEqual((name, len(obs)), (ap.LOL, 2))
 
     def test_short_and_unanswered_is_a_failure(self):
         p, _, _ = make()
         s = Session(lambda u: Resp(200, payload(rec("a1b2c3"))) if "adsb.fi" in u else Resp(503, {}))
         with self.assertRaises(ap.SourceError):
-            run(p.circle(s, 41.9, -87.9, 56, 1000.0, min_expected=10))
+            run(p.circle(s, 41.88, -87.63, 56, 1000.0, min_expected=10))
 
     def test_requests_to_one_source_are_paced(self):
         p, clock, slept = make()
         s = Session(lambda u: Resp(200, payload()))
-        run(p.circle(s, 41.9, -87.9, 56, 1000.0, sources=ap.FI_ONLY))
+        run(p.circle(s, 41.88, -87.63, 56, 1000.0, sources=ap.FI_ONLY))
         run(p.circle(s, 42.9, -87.9, 56, 1000.0, sources=ap.FI_ONLY))
         self.assertEqual(len(slept), 1)
         self.assertAlmostEqual(slept[0], ap.PACE_S, places=6)
@@ -263,7 +263,7 @@ class TestCircle(unittest.TestCase):
         clock.t += 6
         s = Session(lambda u: OSError("down"))
         with self.assertRaises(ap.SourceError):
-            run(p.circle(s, 41.9, -87.9, 56, 1000.0, sources=ap.FI_ONLY))
+            run(p.circle(s, 41.88, -87.63, 56, 1000.0, sources=ap.FI_ONLY))
         ok = Session(lambda u: Resp(200, payload()))
         run(p.circle(ok, 43.0, -87.9, 56, 1000.0, sources=ap.FI_ONLY))
         self.assertEqual(p.backoff.status(), {})
@@ -282,40 +282,40 @@ class TestCircle(unittest.TestCase):
     def test_user_agent_is_the_callers(self):
         p, _, _ = make()
         s = Session(lambda u: Resp(200, payload()))
-        run(p.circle(s, 41.9, -87.9, 56, 1000.0, user_agent="X/1"))
+        run(p.circle(s, 41.88, -87.63, 56, 1000.0, user_agent="X/1"))
         self.assertEqual(s.agents, ["X/1"])
 
 
 class TestCovered(unittest.TestCase):
     """0.2.14: a circle wholly inside another consumer's fresh answer costs no request."""
     BIG = (43.3925, -87.8218, 463.0)          # Live Track Aircraft's circle as Lee set it, 2026-10-24
-    HOME = (41.895, -87.995, 56.0)            # 167 km from that centre: wholly inside
+    CHICAGO = (41.8781, -87.6298, 56.0)      # 169 km from that centre: wholly inside
 
     def setup(self, answer=None):
         p, clock, _ = make()
-        s = Session(answer or (lambda u: Resp(200, payload(rec("a00001", lat=41.90, lon=-87.99),
+        s = Session(answer or (lambda u: Resp(200, payload(rec("a00001", lat=41.88, lon=-87.63),
                                                            rec("a00002", lat=43.39, lon=-87.82)))))
         run(p.circle(s, *self.BIG, 1000.0, consumer="lta"))
         return p, clock, s
 
     def test_inside_costs_no_request_and_is_filtered(self):
         p, _, s = self.setup()
-        name, obs = run(p.circle(s, *self.HOME, 1000.0, sources=ap.FI_ONLY, consumer="ltea"))
+        name, obs = run(p.circle(s, *self.CHICAGO, 1000.0, sources=ap.FI_ONLY, consumer="ltea"))
         self.assertEqual(len(s.asked), 1)
         self.assertEqual([o.identity for o in obs], ["a00001"])      # the far one is outside 56 km
         self.assertEqual(p.circle_how["ltea"], "covered")
         self.assertEqual(p.covered_answers, 1)
 
     def test_whatever_the_sources_and_the_answering_feed_is_passed_on(self):
-        p, _, s = self.setup(lambda u: Resp(503, {}) if "adsb.fi" in u else Resp(200, payload(rec("a00001", lat=41.9, lon=-87.99))))
-        name, obs = run(p.circle(s, *self.HOME, 1000.0, sources=ap.FI_ONLY, consumer="ltea"))
+        p, _, s = self.setup(lambda u: Resp(503, {}) if "adsb.fi" in u else Resp(200, payload(rec("a00001", lat=41.88, lon=-87.63))))
+        name, obs = run(p.circle(s, *self.CHICAGO, 1000.0, sources=ap.FI_ONLY, consumer="ltea"))
         self.assertEqual(name, ap.LOL)
         self.assertFalse(any("adsb.lol" in u for u in s.asked[2:]))   # nothing asked for the covered one
         self.assertEqual(len(s.asked), 2)
 
     def test_partly_outside_is_asked(self):
         p, _, s = self.setup()
-        run(p.circle(s, 41.895, -87.995, 300.0, 1000.0, sources=ap.FI_ONLY, consumer="ltea"))
+        run(p.circle(s, 41.8781, -87.6298, 300.0, 1000.0, sources=ap.FI_ONLY, consumer="ltea"))
         self.assertEqual(len(s.asked), 2)
         self.assertEqual(p.circle_how["ltea"], "asked")
 
@@ -324,7 +324,7 @@ class TestCovered(unittest.TestCase):
         self.assertTrue(15.0 < ap.COVER_FRESH_S <= 20.0)
         p, clock, s = self.setup()
         clock.t += 21.0
-        run(p.circle(s, *self.HOME, 1000.0, sources=ap.FI_ONLY, consumer="ltea"))
+        run(p.circle(s, *self.CHICAGO, 1000.0, sources=ap.FI_ONLY, consumer="ltea"))
         self.assertEqual(len(s.asked), 2)
 
     def test_own_answer_never_covers_itself(self):
@@ -335,15 +335,15 @@ class TestCovered(unittest.TestCase):
 
     def test_the_asked_radius_is_the_nm_one(self):
         p, _, s = make()[0], None, Session(lambda u: Resp(200, payload()))
-        run(p.circle(s, 41.9, -87.9, 56.0, 1000.0, consumer="lta"))      # 30 nm = 55.56 km asked
-        run(p.circle(s, 41.9, -87.9, 55.6, 1000.0, sources=ap.FI_ONLY, consumer="ltea"))
+        run(p.circle(s, 41.88, -87.63, 56.0, 1000.0, consumer="lta"))      # 30 nm = 55.56 km asked
+        run(p.circle(s, 41.88, -87.63, 55.6, 1000.0, sources=ap.FI_ONLY, consumer="ltea"))
         self.assertEqual(len(s.asked), 2)                                # 55.6 > 55.56: not covered
-        run(p.circle(s, 41.9, -87.9, 55.5, 1000.0, sources=ap.FI_ONLY, consumer="ltea2"))
+        run(p.circle(s, 41.88, -87.63, 55.5, 1000.0, sources=ap.FI_ONLY, consumer="ltea2"))
         self.assertEqual(len(s.asked), 2)                                # 55.5 is
 
     def test_without_a_consumer_nothing_changes(self):
         p, _, s = self.setup()
-        run(p.circle(s, *self.HOME, 1000.0, sources=ap.FI_ONLY))
+        run(p.circle(s, *self.CHICAGO, 1000.0, sources=ap.FI_ONLY))
         self.assertEqual(len(s.asked), 2)
 
     def test_a_failed_circle_leaves_nothing_to_cover_with(self):
@@ -351,12 +351,12 @@ class TestCovered(unittest.TestCase):
         bad = Session(lambda u: Resp(503, {}))
         with self.assertRaises(ap.SourceError):
             run(p.circle(bad, *self.BIG, 1000.0, consumer="lta"))
-        self.assertIsNone(p.covered("ltea", *self.HOME))
+        self.assertIsNone(p.covered("ltea", *self.CHICAGO))
 
     def test_release_drops_the_answer(self):
         p, _, s = self.setup()
         p.release("lta")
-        self.assertIsNone(p.covered("ltea", *self.HOME))
+        self.assertIsNone(p.covered("ltea", *self.CHICAGO))
 
 
 class Hung:
@@ -377,8 +377,8 @@ def fi_down(ok_records=("a00808",)):
 class TestFailureSkip(unittest.TestCase):
     """0.2.24: a source that fails gets a skip window, as a 429 does."""
 
-    def ask(self, p, s, lat=41.9):
-        return run(p.circle(s, lat, -87.9, 56, 1000.0, sources=ap.FI_ONLY))
+    def ask(self, p, s, lat=41.88):
+        return run(p.circle(s, lat, -87.63, 56, 1000.0, sources=ap.FI_ONLY))
 
     def test_one_failure_costs_nothing_and_the_second_starts_the_window(self):
         p, clock, _ = make()
@@ -473,7 +473,7 @@ class TestFailureSkip(unittest.TestCase):
         p, clock, _ = make()
         s = Session(fi_down())
         for i in range(4):
-            name, _obs = run(p.circle(s, 41.0 + i, -87.9, 56, 1000.0))
+            name, _obs = run(p.circle(s, 41.0 + i, -87.63, 56, 1000.0))
             self.assertEqual(name, ap.LOL)
             clock.t += 15
         self.assertEqual(sum("adsb.fi" in u for u in s.asked), 2)
@@ -745,7 +745,7 @@ class TestApiKeys(unittest.TestCase):
         p, _, _ = make()
         p.set_key("lta/1", "k1")
         s = HeaderSession(lambda u: Resp(500, None) if "adsb.fi" in u else Resp(200, payload(rec("a1b2c3"))))
-        src, obs = run(p.circle(s, 41.9, -87.9, 56, 1000.0, sources=ap.FI_THEN_LOL))
+        src, obs = run(p.circle(s, 41.88, -87.63, 56, 1000.0, sources=ap.FI_THEN_LOL))
         self.assertEqual(src, ap.LOL)
         self.assertNotIn("x-api-key", s.headers[0])
         self.assertEqual(s.headers[-1].get("x-api-key"), "k1")

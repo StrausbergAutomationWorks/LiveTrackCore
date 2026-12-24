@@ -16,7 +16,7 @@ def feed():
     return fm
 
 
-def vehicle(fm, ent_id, vid=None, lat=41.88, lon=-87.95, ts=T0, label=None,
+def vehicle(fm, ent_id, vid=None, lat=41.88, lon=-87.63, ts=T0, label=None,
             route=None, trip=None, bearing=None, position=True):
     e = fm.entity.add()
     e.id = ent_id

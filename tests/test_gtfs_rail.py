@@ -17,7 +17,7 @@ from saw_livetrack.gtfs import fleet as fleet_mod  # noqa: E402
 from saw_livetrack.gtfs.realtime import Obs  # noqa: E402
 from saw_livetrack.rail import RailIndex  # noqa: E402
 
-LAT0, LON0 = 41.9, -87.9
+LAT0, LON0 = 41.88, -87.63
 M_LAT = 1 / 111195.0                                  # degrees per metre north
 M_LON = 1 / (111195.0 * math.cos(math.radians(LAT0)))  # degrees per metre east
 

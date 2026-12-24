@@ -19,7 +19,7 @@ class ZoneAt(unittest.TestCase):
     def test_places_by_name(self):
         for lat, lon, want in [
             (41.8787, -87.6403, "America/Chicago"),        # Chicago Union Station
-            (41.9001, -87.9551, "America/Chicago"),        # Villa Park
+            (41.8781, -87.6298, "America/Chicago"),        # Chicago
             (43.6453, -79.3806, "America/Toronto"),        # Toronto Union
             (45.4167, -75.6514, "America/Toronto"),        # Ottawa
             (26.7024, -80.0539, "America/New_York"),       # Brightline West Palm Beach
