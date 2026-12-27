@@ -6,7 +6,9 @@ Run: python -m unittest tests.test_openwaters
 """
 import asyncio
 import enum
+import base64
 import json
+import time
 import logging
 import os
 import sys
@@ -527,7 +529,15 @@ class TestMint(unittest.IsolatedAsyncioTestCase):
         seed = W.new_key_seed()
         s = FakePostSession(FakeResp(200, json.dumps({"token": "ak1.abc.def", "claims": {"role": "personal"}})))
         self.assertEqual(await W.mint_token(s, seed), "ak1.abc.def")
-        self.assertEqual(s.posts, [(W.KEYS_URL, {"pubkey": W.public_key(seed)})])
+        [(url, body)] = s.posts
+        self.assertEqual((url, sorted(body)), (W.KEYS_URL, ["pubkey", "sig", "ts"]))
+        self.assertEqual(body["pubkey"], W.public_key(seed))
+        self.assertLess(abs(body["ts"] - time.time()), 5)
+        # the server's own check: Ed25519 over the six lines of mintSignature
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        raw = lambda s: base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+        Ed25519PublicKey.from_public_bytes(raw(body["pubkey"])).verify(
+            raw(body["sig"]), f"aiscast-key\n{body['pubkey']}\n{body['ts']}\n0\n\n".encode())
 
     async def test_mint_refusals(self):
         seed = W.new_key_seed()

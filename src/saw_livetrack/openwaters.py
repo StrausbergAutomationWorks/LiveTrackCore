@@ -634,15 +634,26 @@ def public_key(seed: str) -> str:
     return _b64url(pub)
 
 
+def sign_request(seed: str, ts: int) -> str:
+    """The signature POST /v1/keys asks for (server/mintkey.go mintSignature): Ed25519 over six lines, no newline at
+    the end: aiscast-key, the public key, ts, the bind_ip flag, the name and the vessel name (0 and blank here)."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    raw = base64.urlsafe_b64decode(seed + "=" * (-len(seed) % 4))
+    lines = ("aiscast-key", public_key(seed), str(ts), "0", "", "")
+    return _b64url(Ed25519PrivateKey.from_private_bytes(raw).sign("\n".join(lines).encode("ascii")))
+
+
 class MintError(Exception):
     """The service refused or could not be reached. The message is safe to log (it never holds a token)."""
 
 
 async def mint_token(session, seed: str, timeout_s: float = 20.0) -> str:
-    """A free personal token for the key behind seed: POST /v1/keys {"pubkey": ...} (auth.go mintPersonal; unsigned,
-    no station name, no address bound). The same key may ask again and gets a token for the same subject. Raises
+    """A free personal token for the key behind seed: POST /v1/keys, signed with that key
+    (required since 2026-12-10; unsigned requests answer HTTP 400), no station name, no address bound. The machine's
+    clock must be within 5 minutes of the server's. The same key may ask again and gets a token for the same subject. Raises
     MintError. ! The service allows 10 such requests a minute per address: call once and keep the result."""
-    body = {"pubkey": public_key(seed)}
+    ts = int(time.time())
+    body = {"pubkey": public_key(seed), "ts": ts, "sig": sign_request(seed, ts)}
     try:
         import aiohttp
         timeout = aiohttp.ClientTimeout(total=timeout_s)
