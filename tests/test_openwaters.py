@@ -519,8 +519,8 @@ except ImportError:
 @unittest.skipUnless(HAVE_CRYPTO, "cryptography is not installed (Home Assistant ships it)")
 class TestMint(unittest.IsolatedAsyncioTestCase):
     def test_user_agent_is_what_the_service_asks_for(self):
-        """name/version (URL): https://openwaters.io/terms/user-agent/, required from 2027-02-01."""
-        self.assertRegex(W.USER_AGENT, r"^saw-livetrack/\d+\.\d+\.\d+ \(https://github\.com/\S+\)$")
+        """name/version (address): https://openwaters.io/terms/user-agent/, required from 2027-02-01."""
+        self.assertRegex(W.USER_AGENT, r"^saw-livetrack/\d+\.\d+\.\d+ \(StrausbergAutomationWorks@recordwise\.org\)$")
 
     def test_keys(self):
         seed = W.new_key_seed()

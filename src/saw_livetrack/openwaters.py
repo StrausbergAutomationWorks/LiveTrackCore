@@ -68,7 +68,8 @@ ATTRIBUTION = "Open Waters AIS (https://openwaters.io/ais/)"
 # ! REQUIRED FROM 2027-02-01 (https://openwaters.io/terms/user-agent/): a request to ais.openwaters.io must name the
 # app, its version and a URL or address where its author can be reached, or it is answered with HTTP 403. A host
 # application's own default (aiohttp's, Home Assistant's) gives no contact. Keep the name the same across releases.
-USER_AGENT = f"saw-livetrack/{__version__} (https://github.com/StrausbergAutomationWorks/LiveTrackCore)"
+# An address, not the repository: Open Waters writes to it before a change breaks this client (asked 2026-12-27).
+USER_AGENT = f"saw-livetrack/{__version__} (StrausbergAutomationWorks@recordwise.org)"
 
 # Limits per tier (server/tiers.go, 2026-12-06). The welcome frame is authoritative for a live connection; these are
 # what a consumer can check BEFORE connecting (a setup dialog, a list size).
