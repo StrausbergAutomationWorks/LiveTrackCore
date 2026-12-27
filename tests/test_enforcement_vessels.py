@@ -99,7 +99,7 @@ class Reader(unittest.TestCase):
         self.assertEqual(V.CACHE_NAME, "saw_enforcementvessels.json")   # SAW-neutral, never an integration's name
 
     def test_real_release_parses_if_present(self):
-        p = r"C:\Users\chica\bin\enforcement_vessels\release\enforcementvessels.json"
+        p = os.path.join(os.path.expanduser("~"), "bin", "enforcement_vessels", "release", "enforcementvessels.json")
         if not os.path.exists(p):
             self.skipTest("no local release")
         with open(p, "rb") as fh:
