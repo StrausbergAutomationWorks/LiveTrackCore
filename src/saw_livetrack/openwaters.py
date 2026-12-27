@@ -51,6 +51,7 @@ import time
 from dataclasses import replace
 from typing import Any, Callable
 
+from . import __version__
 from .ais import KNOTS_TO_KMH, Observation, StaticCache, rot_to_dps
 
 _LOGGER = logging.getLogger(__name__)
@@ -64,6 +65,10 @@ KEYS_URL = "https://ais.openwaters.io/v1/keys"
 TOKEN_PAGE = "https://openwaters.io/ais/token/"
 SERVICE_PAGE = "https://openwaters.io/ais/"
 ATTRIBUTION = "Open Waters AIS (https://openwaters.io/ais/)"
+# ! REQUIRED FROM 2027-02-01 (https://openwaters.io/terms/user-agent/): a request to ais.openwaters.io must name the
+# app, its version and a URL or address where its author can be reached, or it is answered with HTTP 403. A host
+# application's own default (aiohttp's, Home Assistant's) gives no contact. Keep the name the same across releases.
+USER_AGENT = f"saw-livetrack/{__version__} (https://github.com/StrausbergAutomationWorks/LiveTrackCore)"
 
 # Limits per tier (server/tiers.go, 2026-12-06). The welcome frame is authoritative for a live connection; these are
 # what a consumer can check BEFORE connecting (a setup dialog, a list size).
@@ -391,7 +396,9 @@ class _Conn:
         self.connects += 1
         self._changed.clear()
         self._last_sub = None
-        headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
+        headers = {"User-Agent": USER_AGENT}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
         async with self._session.ws_connect(
                 URL, headers=headers, compress=COMPRESS_WBITS, max_msg_size=0,
                 heartbeat=HEARTBEAT_S) as ws:
@@ -660,7 +667,8 @@ async def mint_token(session, seed: str, timeout_s: float = 20.0) -> str:
     except ImportError:                            # tests pass a stand-in session
         timeout = timeout_s
     try:
-        async with session.post(KEYS_URL, json=body, timeout=timeout) as resp:
+        async with session.post(KEYS_URL, json=body, timeout=timeout,
+                                headers={"User-Agent": USER_AGENT}) as resp:
             text = await resp.text()
             if resp.status != 200:
                 raise MintError(f"HTTP {resp.status}: {text[:160]}")

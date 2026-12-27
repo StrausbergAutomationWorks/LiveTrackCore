@@ -176,7 +176,7 @@ class TestWire(Base):
         self.assertEqual(len(self.s.sockets), 2)
         for url, kw in self.s.calls:
             self.assertEqual(url, W.URL)
-            self.assertEqual(kw["headers"], {"Authorization": f"Bearer {TOKEN}"})
+            self.assertEqual(kw["headers"], {"User-Agent": W.USER_AGENT, "Authorization": f"Bearer {TOKEN}"})
             self.assertEqual(kw["heartbeat"], 30.0)
             self.assertEqual(kw["compress"], 15)
             self.assertEqual(kw["max_msg_size"], 0)
@@ -198,7 +198,7 @@ class TestWire(Base):
     async def test_anonymous_sends_no_authorization(self):
         self.area("a", CHICAGO, token=None)
         await settle()
-        self.assertEqual(self.s.calls[0][1]["headers"], {})
+        self.assertEqual(self.s.calls[0][1]["headers"], {"User-Agent": W.USER_AGENT})
 
     async def test_another_token_gets_its_own(self):
         self.area("a", CHICAGO)
@@ -501,8 +501,9 @@ class FakePostSession:
     def __init__(self, resp=None, exc=None):
         self.resp, self.exc, self.posts = resp, exc, []
 
-    def post(self, url, json=None, timeout=None):
+    def post(self, url, json=None, timeout=None, headers=None):
         self.posts.append((url, json))
+        self.headers = headers
         if self.exc:
             raise self.exc
         return self.resp
@@ -517,6 +518,10 @@ except ImportError:
 
 @unittest.skipUnless(HAVE_CRYPTO, "cryptography is not installed (Home Assistant ships it)")
 class TestMint(unittest.IsolatedAsyncioTestCase):
+    def test_user_agent_is_what_the_service_asks_for(self):
+        """name/version (URL): https://openwaters.io/terms/user-agent/, required from 2027-02-01."""
+        self.assertRegex(W.USER_AGENT, r"^saw-livetrack/\d+\.\d+\.\d+ \(https://github\.com/\S+\)$")
+
     def test_keys(self):
         seed = W.new_key_seed()
         pub = W.public_key(seed)
@@ -532,6 +537,7 @@ class TestMint(unittest.IsolatedAsyncioTestCase):
         [(url, body)] = s.posts
         self.assertEqual((url, sorted(body)), (W.KEYS_URL, ["pubkey", "sig", "ts"]))
         self.assertEqual(body["pubkey"], W.public_key(seed))
+        self.assertEqual(s.headers, {"User-Agent": W.USER_AGENT})
         self.assertLess(abs(body["ts"] - time.time()), 5)
         # the server's own check: Ed25519 over the six lines of mintSignature
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
