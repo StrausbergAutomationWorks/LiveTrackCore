@@ -23,7 +23,8 @@ MEASURED 2026-12-28/29 (one read of every feed; 20 polls of six), and handled he
 * THE POSITION'S OWN CURRENT STOP IS THE NEXT ONE ONLY FOR FERRIES (moving towards it 61 times of 63). On the metro and
   the trams it is the stop just LEFT (metro: moving away from it 123 times of 130); there the next stop is the first
   whose predicted time is still ahead (moving towards it 128 of 130), as it is for the buses, which send none.
-* FERRY UPDATES CARRY time 0 with a delay on 15 of 23 boats: the time is the timetable's plus the delay.
+* FERRY UPDATES CARRY time 0 with a delay on 15 of 23 boats: the time is the timetable's plus the delay. NEWCASTLE'S
+  TRAMS likewise, on every stop still ahead (104 of 192 rows).
 * A route missing from the timetable (34 of 1,591 buses, most of them rail replacement) is still drawn: the line is the
   route id's part after the first "_", equal to route_short_name on 5,847 of 5,847 bus routes.
 * AN UNSCHEDULED OR ADDED TRIP'S delay is 0 and means nothing: no delay is given for it.
@@ -106,6 +107,8 @@ FIX_MAX_AGE_S = 600.0
 MAX_BODY = 32 * 1024 * 1024
 # Kept so long after a failed update poll: a delay older than this says nothing about now.
 UPDATES_KEEP_S = 300.0
+# Feeds that send time 0 for a stop ahead, its delay beside it: their timetable's calls are kept to add it to.
+TIMED_BY_DELAY = frozenset({"ferries", "lightrail_newcastle"})
 # Between two requests. Transport for NSW allows 5 a second and answers 403 over it, as it does for a bad key.
 PACE_S = 0.3
 # New South Wales, with a margin (latitude, longitude).
@@ -318,7 +321,7 @@ class TfnswCityClient:
         try:
             with open(mp, encoding="utf-8") as fh:
                 meta = json.load(fh)
-            table = Timetable.read(zp, calls=feed.mode == FERRY)
+            table = Timetable.read(zp, calls=feed.id in TIMED_BY_DELAY)
         except (OSError, ValueError, KeyError, zipfile.BadZipFile):
             return
         with self._state:
@@ -367,7 +370,7 @@ class TfnswCityClient:
                 if feed.mode == BUS:
                     self._cut(tmp, tmp + "2")
                     os.replace(tmp + "2", tmp)
-                table = Timetable.read(tmp, calls=feed.mode == FERRY)
+                table = Timetable.read(tmp, calls=feed.id in TIMED_BY_DELAY)
                 os.replace(tmp, zp)
             finally:
                 for p in (tmp, tmp + "2"):

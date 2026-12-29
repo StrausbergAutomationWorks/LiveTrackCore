@@ -186,6 +186,17 @@ class City(unittest.TestCase):
         self.assertEqual((got.line, got.next_stop, got.next_stop_at, got.delay_s), ("F3", "Double Bay", NOW + 320, 120))
         self.assertEqual((got.mmsi, got.colour), ("503345500", "#648C3C"))
 
+    def test_newcastles_stops_ahead_have_time_zero_too(self):
+        static = timetable("NT_NLR,NLR,Newcastle Light Rail,EE343F,900\n", "A,Honeysuckle\nB,Civic\n",
+                           "t1,12:10:00,12:10:00,A,1\nt1,12:18:00,12:18:00,B,2\n")
+        f = FEED["lightrail_newcastle"]
+        c = self.client({f.positions: message([vehicle("2154", "NT_NLR", seq=1, status=1)]),
+                         f.updates: message([update("t1", [(1, "A", NOW - 400, 40), (2, "B", 0, 60)])]),
+                         f.schedule: static}, {"light_rail"}, storage=True)
+        c.snapshot()
+        got = c.snapshot()[0]
+        self.assertEqual((got.line, got.next_stop, got.next_stop_at, got.delay_s), ("NLR", "Civic", NOW + 140, 60))
+
     def test_a_ferry_at_the_wharf_shows_the_next_one(self):
         stops = [(3, "W1", NOW - 5, 0), (4, "W2", NOW + 300, 0)]
         at = self.one("ferries", [vehicle("Sirius", "9-F1-sj2-1", seq=3, status=1)], [update("t1", stops)])
