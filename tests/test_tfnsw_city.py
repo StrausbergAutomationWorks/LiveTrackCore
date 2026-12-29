@@ -279,6 +279,23 @@ class Ferries(unittest.TestCase):
         self.assertIsNone(sydney_ferries.mmsi_of("Lady Denman"))
         self.assertIsNone(sydney_ferries.mmsi_of(""))
 
+    # Every boat the feed named on 2026-12-28 and 2026-12-29, as it wrote them.
+    IN_THE_FEED = (
+        "Alexander", "Balmoral", "Bungaree", "Catherine Hamlin", "Charlotte", "Cheryl Salisbury", "Clontarf",
+        "Esme Timbery", "Ethel Turner", "Fairlight", "Frances Bodkin", "Fred Hollows", "Friendship", "Golden Grove",
+        "Isobel Bennett", "Jack Mundey", "John Nutt", "Kurt Fearnley", "Lauren Jackson", "Liz Ellis",
+        "Margaret Olley", "Martin Green", "May Gibbs", "Me-mel", "Narrabeen", "Olive Cotton", "Pemulwuy",
+        "Queenscliff", "Ruby Langford", "Ruby Payne-scott", "Ruth Park", "Scarborough", "Sirius", "Supply",
+        "Victor Chang",
+    )
+
+    def test_every_boat_the_feed_named_has_its_number(self):
+        for name in self.IN_THE_FEED:
+            with self.subTest(name):
+                self.assertIsNotNone(sydney_ferries.mmsi_of(name))
+        self.assertEqual(sydney_ferries.mmsi_of("Isobel Bennett"), "503167290")
+        self.assertEqual(sydney_ferries.drawn_length("503167290"), 24)
+
     def test_the_table(self):
         self.assertEqual(len(sydney_ferries._BY_NAME), len(sydney_ferries.FERRIES))
         for mmsi in sydney_ferries.FERRIES:

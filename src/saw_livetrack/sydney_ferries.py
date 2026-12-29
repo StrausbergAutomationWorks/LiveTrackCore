@@ -5,7 +5,8 @@ AIS, the ferry and a 24 m yacht. Used by Live Track Transit (to claim the boats 
 Live Track Ships (to draw them as ferries: they send AIS type 60, "passenger", or none).
 
 MEASURED 2026-12-28 (Open Waters AIS against the ferry feed at one moment: 0 to 0.3 km apart): the 33 names in the feed
-that day. The last four were not in it; name, length and Sydney match the fleet on AIS. Lengths are what each boat
+that day. The last four were not in it; name, length and Sydney match the fleet on AIS. Isobel Bennett was added on
+2026-12-29: feed and AIS within 10 m at one moment. Lengths are what each boat
 broadcasts, whole metres; None where it broadcasts none.
 
 A boat missing here is drawn twice, by both integrations, until it is added.
@@ -27,6 +28,7 @@ FERRIES = {
     "503053140": ("Fred Hollows", 35),
     "503345400": ("Friendship", 25),
     "503345500": ("Golden Grove", 25),
+    "503167290": ("Isobel Bennett", 24),
     "503178230": ("Jack Mundey", 24),
     "503164160": ("John Nutt", 24),
     "503106720": ("Kurt Fearnley", 25),
