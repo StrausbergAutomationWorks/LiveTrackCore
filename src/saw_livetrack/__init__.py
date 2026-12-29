@@ -210,6 +210,18 @@ Two submodules, deliberately separate:
                           Dataudveksleren over HTTPS, with the user's own
                           service account (0.2.48). NOT imported here; no
                           aiohttp import, the caller's session is used.
+  saw_livetrack.tfnsw_city
+                          Sydney's metro, light rail, ferries and buses
+                          (0.2.54): one clean record per vehicle with its
+                          line, colour, next stop and delay, for the modes
+                          chosen. Each user's own key. NOT imported here;
+                          needs the `gtfs` extra. Data: Transport for NSW,
+                          CC BY 4.0.
+  saw_livetrack.vessel_claims, sydney_ferries, ferry_icon
+                          One boat, one marker, one look (0.2.54): which
+                          MMSIs an integration already draws, Sydney's
+                          ferries by name and MMSI, and the ferry picture.
+                          NOT imported here; no dependencies.
 
 `amtraker` and `gtfs` import from `track`. Never the reverse.
 
@@ -247,4 +259,4 @@ from .amtraker import (  # noqa: F401
     speed_kmh,
 )
 
-__version__ = "0.2.53"
+__version__ = "0.2.54"

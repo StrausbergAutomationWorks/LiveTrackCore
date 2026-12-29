@@ -179,6 +179,21 @@ before. The Sydney Trains timetable (about 11 MB) goes to `.storage/saw_tfnsw_sy
 timetable a trip id belongs to. `gtfs.realtime.sequence_by_stop(trip_update, rows)` fills Sydney
 Trains' zero stop sequences from a consumer's own timetable rows.
 
+## `saw_livetrack.tfnsw_city` - Sydney's metro, light rail, ferries and buses (0.2.54)
+
+`TfnswCityClient(key, modes={"metro", "light_rail", "ferry", "bus"}, storage_dir=...)`; `snapshot()` (blocking)
+returns one `CityVehicle` per vehicle: a lasting identity, line, line colour, position, next stop, its expected time
+and the delay. Only the chosen modes' feeds are asked for: positions every 25 s, trip updates every 55 s, the buses'
+every 115 s, never over 5 requests a second. A bus is its licence plate, since its feed's vehicle id changes with every
+trip. A feed that still answers with old data counts as failed. Timetables go to `.storage/saw_tfnsw_<feed>.zip`,
+checked daily; the buses' (100 MB) weekly, only its routes and stops kept. Sydney Trains is in `saw_livetrack.tfnsw`.
+
+## `saw_livetrack.vessel_claims`, `sydney_ferries`, `ferry_icon` - one boat, one marker (0.2.54)
+
+`vessel_claims.shared(hass.data)` is one register per Home Assistant of the MMSIs each integration draws, so a ferry
+in a city's transport feed and on AIS is drawn once. A claim not renewed for 180 s lapses. `sydney_ferries` maps the
+names Transport for NSW gives its ferries to their MMSIs; `ferry_icon.render(length_m)` is the picture both draw.
+
 ## `saw_livetrack.entur` - Norway's trains (Entur)
 
 One poller for every Live Track integration that draws Norwegian trains, keyless (Entur asks
@@ -526,7 +541,7 @@ Spanish rail data (`saw_livetrack.renfe`) is from **[Renfe](https://data.renfe.c
 licensed under
 [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-Transport for NSW data (`saw_livetrack.tfnsw`) is from **[Transport for NSW](https://opendata.transport.nsw.gov.au/)**,
+Transport for NSW data (`saw_livetrack.tfnsw`, `saw_livetrack.tfnsw_city`) is from **[Transport for NSW](https://opendata.transport.nsw.gov.au/)**,
 and Victorian data (`saw_livetrack.transport_vic`) from **[Transport Victoria](https://opendata.transport.vic.gov.au/)**,
 both licensed under
 [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). Each user brings their own key;
@@ -606,6 +621,7 @@ python -m unittest tests.test_entur tests.test_shared_entur
 python -m unittest tests.test_trafikverket tests.test_shared_trafikverket
 python -m unittest tests.test_irish_rail tests.test_shared_irish_rail tests.test_irish_rail_runs
 python -m unittest tests.test_timetable
+python -m unittest tests.test_tfnsw_city
 python tests/test_ns.py
 ```
 
