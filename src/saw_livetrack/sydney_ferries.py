@@ -6,7 +6,7 @@ Live Track Ships (to draw them as ferries: they send AIS type 60, "passenger", o
 
 MEASURED 2026-12-28 (Open Waters AIS against the ferry feed at one moment: 0 to 0.3 km apart): the 33 names in the feed
 that day. The last four were not in it; name, length and Sydney match the fleet on AIS. Isobel Bennett was added on
-2026-12-29: feed and AIS within 10 m at one moment. Lengths are what each boat
+2026-12-29: feed and AIS within 10 m at one moment; Norman Selfe the same day, from its class's list and AIS. Lengths are what each boat
 broadcasts, whole metres; None where it broadcasts none.
 
 A boat missing here is drawn twice, by both integrations, until it is added.
@@ -39,6 +39,7 @@ FERRIES = {
     "503059930": ("May Gibbs", 35),
     "503090160": ("Me-mel", None),
     "503604000": ("Narrabeen", 70),
+    "503178220": ("Norman Selfe", 24),
     "503100450": ("Olive Cotton", 24),
     "503057290": ("Pemulwuy", 35),
     "503605000": ("Queenscliff", 70),

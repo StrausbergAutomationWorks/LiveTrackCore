@@ -296,6 +296,15 @@ class Ferries(unittest.TestCase):
         self.assertEqual(sydney_ferries.mmsi_of("Isobel Bennett"), "503167290")
         self.assertEqual(sydney_ferries.drawn_length("503167290"), 24)
 
+    def test_the_parramatta_river_class_is_whole(self):
+        """The class's own list, 7 boats. Norman Selfe is not yet seen in the feed; its number and length are from AIS."""
+        for name, mmsi in (("Frances Bodkin", "503161930"), ("John Nutt", "503164160"), ("Isobel Bennett", "503167290"),
+                           ("Martin Green", "503174880"), ("Ruby Payne-Scott", "503178210"),
+                           ("Norman Selfe", "503178220"), ("Jack Mundey", "503178230")):
+            with self.subTest(name):
+                self.assertEqual(sydney_ferries.mmsi_of(name), mmsi)
+                self.assertEqual(sydney_ferries.drawn_length(mmsi), 24)
+
     def test_the_table(self):
         self.assertEqual(len(sydney_ferries._BY_NAME), len(sydney_ferries.FERRIES))
         for mmsi in sydney_ferries.FERRIES:
