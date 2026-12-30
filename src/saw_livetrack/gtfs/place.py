@@ -2,7 +2,7 @@
 
 next_by_timetable alone passes a stop when the stop's time passes. A train held at a platform with no delay in the
 feed (TfNSW gives none until it leaves) then counts down to a station it has not set out for, and names the one after
-once that time is gone (Lee 2026-12-30, train 636 at Canberra; backlog 419). TripLine says which stop is really ahead
+once that time is gone (2026-12-30, train 636 at Canberra; backlog 419). TripLine says which stop is really ahead
 and which one the train stands at; next_by_timetable takes that as `place`. RunPlaces keeps the lines and each train's
 last place for one feed.
 

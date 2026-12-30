@@ -166,8 +166,8 @@ def terminal_forecast(rows: list, delays: Mapping[int, int]) -> float | None:
 
 def next_stop(rows: list, delays: Mapping[int, int], skipped: Iterable[int], now: float, place: Place | None = None):
     """(stop_sequence, stop_id, delay, estimated arrival epoch) of the run's next stop, or None (D5): the timetable plus
-    the update's delay, the origin never next, the origin's delay still counting for the stop after it. place: where the run is among its stops (gtfs.RunPlaces);
-    None, the clock alone."""
+    the update's delay, the origin never next, the origin's delay still counting for the stop after it.
+    place: where the run is among its stops (gtfs.RunPlaces); None, the clock alone."""
     if not rows:
         return None
     ahead = rows[1:] if len(rows) > 1 else rows
