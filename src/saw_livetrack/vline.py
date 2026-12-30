@@ -69,6 +69,9 @@ trips to look a twin up among, whether a trip's service runs on a date, and a tr
 service day's origin. WHAT IT GETS: VLineRuns.update() -> (reports, skipped): one Report per run to draw, in the order
 the rules met them, each with the run's state (its last accepted fix, its timetable trip and rows, its last delays) and
 whether its row is gone (held). Left to each consumer: the look, the label, lateness, `stalled`, how a stale fix is drawn.
+
+WHEN THE FEED DIES (0.2.57, backlog 418): TimetableFallback, at the end of this module, says so and gives the consumer its
+trains from the timetable until the feed is back.
 """
 
 from __future__ import annotations
@@ -80,7 +83,9 @@ from typing import Any, Callable, Iterable, Mapping, Protocol
 from .gtfs.fleet import metres
 from .gtfs.realtime import position_of, vehicle_time
 from .gtfs.schedule import next_by_timetable, update_delays
-from .transport_vic import TIME_ZONE, route_code  # noqa: F401  (route_code re-exported)
+from .timetable import call_times, place
+from .transport_vic import (COMMUTER, INTERCITY, TIME_ZONE, route_code, trip_code,  # noqa: F401  (route_code
+                            vline_consumer_of)  # re-exported)
 from .transport_vic import newest_fix as feed_newest
 
 MAX_FIRST_AGE_S = 300.0
@@ -407,3 +412,299 @@ class VLineRuns:
             skip("held")
             reports.append(Report(key, run, True))
         return reports, skipped
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# THE FEED DEAD: THE TIMETABLE INSTEAD (backlog 418).
+#
+# On 30 December 2026 the feed stopped at 02:37 Melbourne time and went on answering HTTP 200: one frozen row, and trip
+# updates with nothing in them. Both consumers drew no train and said nothing. Design and measurements:
+# 35_Dependencies/ours/saw-amtraker-client/DESIGN_vline_timetable_fallback_20261229.md (bin\vlfb_measure.txt).
+#
+# DEAD (FeedWatch): the newest fix in the WHOLE feed over DEAD_FEED_S old while DEAD_FEED_TRAINS or more of the
+# consumer's own trains should be out. MEASURED on capture round 1 (67.6 hours, no outage): 10 and 15 minutes fired at
+# both midnight freezes, 20 minutes with one or two trains expected fired once at 02:19, 20 minutes with three never.
+# On 30 December it would have fired at 04:44 (commuter) and 06:27 (intercity). A failed read runs on the same clock; a
+# refused key never comes here (the consumer asks for a new one). BACK: the newest fix under FROZEN_FEED_S old on
+# LIVE_AGAIN_POLLS polls running.
+#
+# THE TRAINS (TimetableFallback): every trip the timetable has out now, placed by saw_livetrack.timetable. Off by p50
+# 2.0 km, p90 8.8 (commuter) and 2.8 and 19.4 (long) on the capture, ahead of the real train on four fixes in five: so a
+# train that was out when the feed died keeps its last known lag (p90 9.8 km becomes 5.5, 21.8 becomes 7.8, half an hour
+# on). That lag PLACES it and is never published as a delay; only a live trip update's is. Identity is the live train's
+# own, "<number>-<day>": 1,205 of them in three days' timetable, none twice.
+#
+# ! A timetable knows nothing of cancellations, and one consumer's file may hold the other's trips (Intercity Rail
+# distills the whole folder): only this consumer's own routes are placed.
+DEAD_FEED_S = 1200.0
+DEAD_FEED_TRAINS = 3
+# A train counts as expected from this long after it left until this long before it arrives.
+EXPECTED_AFTER_S = 600.0
+EXPECTED_BEFORE_S = 300.0
+LIVE_AGAIN_POLLS = 2
+# After the feed is back, a train with no live row stays on its timetable this long.
+AFTER_FEED_S = 600.0
+# Drawn at its origin from this long before it leaves, at its last stop this long after it arrives.
+PRE_DEPARTURE_S = 300.0
+ARRIVED_S = 120.0
+# A last known lag is kept this long: no V/Line run lasts longer.
+LAG_KEEP_S = 12 * 3600.0
+
+
+class FeedWatch:
+    """Whether the feed is dead. One per consumer and config entry; step() once a poll, good answer or not."""
+
+    def __init__(self) -> None:
+        self.dead = False
+        self.newest: float | None = None      # the newest fix ever seen in the feed
+        self.back_at: float | None = None     # when it last came back
+        self._since: float | None = None      # the first poll: the clock while no fix has been seen
+        self._fresh = 0
+
+    @property
+    def silent_since(self) -> float | None:
+        """The newest fix ever seen, or the first poll while there has been none."""
+        return self.newest if self.newest is not None else self._since
+
+    def step(self, newest: float | None, expected: int, now: float) -> str | None:
+        """`newest`: the whole feed's newest fix this poll, None for a failed read or a feed with no dated row.
+        "dead" or "back" on the poll where that changes, else None."""
+        if self._since is None:
+            self._since = now
+        if newest is not None:
+            self.newest = newest if self.newest is None else max(self.newest, newest)
+        if self.dead:
+            self._fresh = self._fresh + 1 if newest is not None and now - newest <= FROZEN_FEED_S else 0
+            if self._fresh < LIVE_AGAIN_POLLS:
+                return None
+            self.dead, self._fresh, self.back_at = False, 0, now
+            return "back"
+        if now - self.silent_since > DEAD_FEED_S and expected >= DEAD_FEED_TRAINS:
+            self.dead, self._fresh, self.back_at = True, 0, None
+            return "dead"
+        return None
+
+
+@dataclass(frozen=True)
+class Scheduled:
+    """One train placed by its timetable. The names saw_livetrack's other timetable runs have (transperth.Run), so a
+    consumer's code for those reads this too: key, code (the route's), trip_id (the timetable's), delay, times
+    (timetable.call_times' rows, already moved by the lag), index and state (timetable.place)."""
+
+    key: str
+    trip_id: str
+    start: str
+    number: str
+    code: str
+    delay: int | None        # seconds, at the next stop, from a LIVE trip update only
+    times: list
+    index: int
+    state: str
+
+
+@dataclass(frozen=True)
+class Drawn:
+    """One poll: what to draw. `reports` are the live trains, `scheduled` the timetable's; no key is in both."""
+
+    reports: list[Report]
+    scheduled: list[Scheduled]
+    event: str | None        # "dead" or "back" on the poll where the feed changed
+    dead: bool
+    switched: frozenset      # keys drawn on the last poll too, but from the other source
+
+
+def stop_lags(rows: list, delays: Mapping[int, int]) -> list[int]:
+    """Each row's delay: its own, else the last known before it, else the first known after it; 0 with none."""
+    out: list[int | None] = []
+    last = None
+    for seq, *_ in rows:
+        last = delays.get(seq, last)
+        out.append(last)
+    first = next((d for d in out if d is not None), 0)
+    return [first if d is None else d for d in out]
+
+
+def lagged_times(rows: list, lags: list[int], skipped: Iterable[int] = ()) -> list:
+    """timetable.call_times' rows for a trip's own (seq, stop, arrival, departure) epochs, each moved by its lag, a
+    skipped stop left out, and no call before the one ahead of it (a train that makes up time between two updates)."""
+    skip = set(skipped)
+    calls = []
+    floor = None
+    for (seq, stop, arr, dep), lag in zip(rows, lags):
+        if seq in skip or (arr is None and dep is None):
+            continue
+        a = None if arr is None else arr + lag
+        d = None if dep is None else dep + lag
+        if floor is not None:
+            a = None if a is None else max(a, floor)
+            d = None if d is None else max(d, floor)
+        floor = d if d is not None else a
+        calls.append({"stop": stop, "seq": seq, "aimed_arrival": a, "aimed_departure": d})
+    return call_times(calls)
+
+
+class TimetableFallback:
+    """Per consumer and config entry. step() once a poll, after VLineRuns.update, or in its place when the read failed.
+
+    `consumer`: transport_vic.COMMUTER or INTERCITY, whose routes alone are placed."""
+
+    def __init__(self, consumer: str, origin: Callable[[str], float | None] | None = None) -> None:
+        if consumer not in (COMMUTER, INTERCITY):
+            raise ValueError("not a V/Line consumer: %r" % (consumer,))
+        self.consumer = consumer
+        self.watch = FeedWatch()
+        self.expected = 0                     # this consumer's trains the timetable has under way
+        self.skipped: dict[str, int] = {}
+        self._origin = origin if origin is not None else Origins()
+        self._token: Any = _UNSET
+        self._days: dict[str, list[tuple[float, float, str]]] = {}
+        self._lags: dict[str, tuple[int, float]] = {}
+        self._seen_live: set[str] = set()     # live since the feed came back: never the timetable's again
+        self._last: dict[str, bool] = {}      # key -> whether the last poll drew it from the timetable
+
+    def _day(self, timetable: Timetable, start: str) -> list[tuple[float, float, str]]:
+        """[(first departure, last arrival, trip)] of this consumer's trips on a service day, read once per copy."""
+        if timetable.token is not self._token:
+            self._token = timetable.token
+            self._days.clear()
+        got = self._days.get(start)
+        if got is None:
+            origin = self._origin(start)
+            got = []
+            for trip in (timetable.twin_candidates() if origin is not None else ()):
+                if (service_number(trip) is None or vline_consumer_of(None, trip) != self.consumer
+                        or not timetable.runs_on(trip, start)):
+                    continue
+                times = [t for _, _, a, d in timetable.stop_rows(trip) for t in (a, d) if t is not None]
+                if len(times) >= 2:
+                    got.append((origin + min(times), origin + max(times), trip))
+            if len(self._days) > 4:
+                self._days.clear()
+            self._days[start] = got
+        return got
+
+    @staticmethod
+    def _service_days(now: float) -> list[str]:
+        """Yesterday's service day (its trips run past midnight) and today's, in Melbourne."""
+        from zoneinfo import ZoneInfo
+        today = dt.datetime.fromtimestamp(now, ZoneInfo(TIME_ZONE)).date()
+        return [(today - dt.timedelta(days=1)).strftime("%Y%m%d"), today.strftime("%Y%m%d")]
+
+    def _expected(self, timetable: Timetable, now: float) -> int:
+        return sum(1 for day in self._service_days(now) for first, last, _ in self._day(timetable, day)
+                   if first + EXPECTED_AFTER_S <= now <= last - EXPECTED_BEFORE_S)
+
+    def _remember(self, reports: list[Report], now: float) -> None:
+        """Each live train's lag at its next stop, for when the feed dies."""
+        for rep in reports:
+            run = rep.run
+            if run.delays and run.when is not None:
+                nxt = next_stop(run.rows, run.delays, run.skipped, run.when)
+                if nxt is not None:
+                    self._lags[rep.key] = (int(nxt[2]), run.when)
+        for key in [k for k, (_, t) in self._lags.items() if now - t > LAG_KEEP_S]:
+            del self._lags[key]
+
+    def _place(self, timetable: Timetable, updates: Any, now: float, taken: set[str]) -> list[Scheduled]:
+        live: dict[str, Any] = {}
+        for ent in getattr(updates, "entity", ()) or ():
+            if ent.HasField("trip_update"):
+                trip = ent.trip_update.trip
+                number = service_number(trip.trip_id.strip())
+                if number:
+                    live.setdefault(identity(number, trip.start_date), ent.trip_update)
+        out: list[Scheduled] = []
+
+        def skip(reason: str) -> None:
+            self.skipped[reason] = self.skipped.get(reason, 0) + 1
+
+        # The furthest a known lag moves a trip past its scheduled end.
+        slack = max([0] + [lag for lag, _ in self._lags.values()])
+        for day in self._service_days(now):
+            origin = self._origin(day)
+            for first, last, trip in self._day(timetable, day):
+                number = service_number(trip)
+                key = identity(number, day)
+                update = live.get(key)
+                if key in taken or (update is None
+                                    and not first - PRE_DEPARTURE_S <= now <= last + ARRIVED_S + slack):
+                    continue
+                if update is not None and update.trip.schedule_relationship == CANCELED:
+                    skip("cancelled")
+                    continue
+                rows = [(seq, stop, None if a is None else origin + a, None if d is None else origin + d)
+                        for seq, stop, a, d in timetable.stop_rows(trip)]
+                delays, missed = update_delays(update) if update is not None else ({}, set())
+                lags = stop_lags(rows, delays) if delays else [self._lags.get(key, (0, 0.0))[0]] * len(rows)
+                times = lagged_times(rows, lags, missed)
+                where = place(times, now, PRE_DEPARTURE_S, ARRIVED_S) if len(times) >= 2 else None
+                if where is None:
+                    continue
+                state, i = where
+                delay = None
+                if delays:
+                    at = {row[0]: lag for row, lag in zip(rows, lags)}
+                    delay = int(at[times[min(i + 1, len(times) - 1)][0]["seq"]])
+                taken.add(key)
+                out.append(Scheduled(key, trip, day, number, trip_code(trip) or "", delay, times, i, state))
+        return out
+
+    def step(self, reports: list[Report] | None, updates: Any, newest: float | None, now: float,
+             timetable: Timetable) -> Drawn:
+        """`reports`: VLineRuns.update's this poll, None when the read failed. `updates`: this consumer's trip updates or
+        None. `newest`: the WHOLE feed's newest fix (TransportVicClient.feed_newest), None when the read failed. Blocking
+        on the first poll of a service day: run it in the executor."""
+        self.skipped = {}
+        failed = reports is None
+        reports = list(reports or ())
+        self.expected = self._expected(timetable, now)
+        event = self.watch.step(newest, self.expected, now)
+        dead = self.watch.dead
+        if failed and not dead:
+            # The consumer rides it out on its last answer: nothing was drawn, so nothing has switched.
+            return Drawn([], [], event, False, frozenset())
+        if event == "back":
+            self._seen_live.clear()
+        if dead:
+            # Only a row with a fresh fix is a live train now.
+            reports = [r for r in reports if r.run.when is not None and now - r.run.when <= FROZEN_FEED_S]
+        self._remember(reports, now)
+        keys = {r.key for r in reports}
+        back = self.watch.back_at
+        after = not dead and back is not None and now - back <= AFTER_FEED_S
+        if after:
+            self._seen_live |= keys
+        scheduled = self._place(timetable, updates, now, keys | (self._seen_live if after else set())
+                                ) if dead or after else []
+        drawn = {**dict.fromkeys(keys, False), **{s.key: True for s in scheduled}}
+        switched = frozenset(k for k, t in drawn.items() if self._last.get(k, t) != t)
+        self._last = drawn
+        return Drawn(reports, scheduled, event, dead, switched)
+
+    def stats(self) -> dict[str, Any]:
+        """For a diagnostic."""
+        return {"feed_dead": self.watch.dead, "newest_fix": self.watch.newest, "expected": self.expected,
+                "from_timetable": sum(self._last.values()), "lags_known": len(self._lags),
+                "skipped": dict(self.skipped)}
+
+
+def melbourne_time(epoch: float) -> str:
+    """'2026-12-30 02:36', for a notice: the same in every language."""
+    from zoneinfo import ZoneInfo
+    return dt.datetime.fromtimestamp(epoch, ZoneInfo(TIME_ZONE)).strftime("%Y-%m-%d %H:%M")
+
+
+# How a consumer marks a train drawn from the timetable (look A): a word in the delay badge's
+# place (06_MAP_CONTRACT.md D4c-status), half strength (D4k, a fade already at its end), and the hover saying why.
+TIMETABLE_STATUS = "Timetable"
+TIMETABLE_FADE = {"from": "2026-01-01T00:00:00+00:00", "until": "2026-01-01T00:00:00+00:00", "min": 0.5}
+TIMETABLE_HOVER = "timetable only, live feed down"
+
+
+def mark_timetable(rec: dict[str, Any]) -> None:
+    """Put look A on a published record, in place. A train with a live delay shows that instead of the word."""
+    if "delay_min" not in rec:
+        rec["marker_status"] = TIMETABLE_STATUS
+    rec["marker_fade"] = dict(TIMETABLE_FADE)
+    name = rec.get("line_name")
+    rec["line_name"] = "%s · %s" % (name, TIMETABLE_HOVER) if name else "Timetable only, live feed down"

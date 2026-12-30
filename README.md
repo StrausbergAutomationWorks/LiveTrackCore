@@ -309,6 +309,13 @@ run when its terminal's forecast passes, it is cancelled, or good answers stop c
 its own timetable behind four names (`Timetable`); the look, lateness and how a stale fix is
 drawn stay with the consumer. Needs the `gtfs` extra.
 
+`TimetableFallback` (0.2.57) is for the day the feed dies. On 30 December 2026 it answered HTTP 200 for hours with one
+parked train and empty trip updates. When the newest fix in the whole feed is over 20 minutes old and three or more of
+a consumer's trains should be out, `step()` says `dead` and returns every one of them placed by the timetable
+(`Scheduled`), under the identity its live train has, with its last known lag; a live row takes its train back at once,
+and two fresh polls end it (`back`). No train is in both lists. A timetable knows nothing of cancellations, so
+`mark_timetable` marks each one: the word "Timetable", half strength, and why in the hover.
+
 ## `saw_livetrack.adelaide_metro` - Adelaide Metro (South Australia)
 
 New in 0.2.39. One poller for every Live Track integration that draws Adelaide Metro's vehicles: one keyless

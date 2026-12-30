@@ -211,6 +211,17 @@ class Fleet:
         self._known.discard(vid)
         self._published.discard(vid)
 
+    def restart(self, vid: str) -> None:
+        """Forget where a vehicle was and how it moved, and keep that it is published: its next position is the first of
+        a new track, with no previous_* to the old one. For a train whose position changes source (0.2.57,
+        saw_livetrack.vline.TimetableFallback); forget() would leave its marker behind if the next one is refused."""
+        known, published = vid in self._known, vid in self._published
+        self.forget(vid)
+        if known:
+            self._known.add(vid)
+        if published:
+            self._published.add(vid)
+
     def stats(self) -> dict[str, int]:
         return {"known": len(self._known), "published": len(self._published),
                 "moving_ever": len(self._last_moved), **self._tracker.stats()}

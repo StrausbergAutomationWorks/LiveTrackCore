@@ -83,7 +83,9 @@ Two submodules, deliberately separate:
   saw_livetrack.vline     V/Line's feed rules for every consumer (0.2.38,
                           moved from Live Track Intercity Rail): runs kept
                           on their last fix when their row goes, the frozen
-                          feed, flips, the trip-id fallback, the next stop.
+                          feed, flips, the trip-id fallback, the next stop;
+                          and, when the feed dies, the trains from their
+                          timetable (0.2.57).
                           NOT imported here; needs the `gtfs` extra.
 
   saw_livetrack.irish_rail    Ireland's trains from Irish Rail's realtime API and the
@@ -259,4 +261,4 @@ from .amtraker import (  # noqa: F401
     speed_kmh,
 )
 
-__version__ = "0.2.56"
+__version__ = "0.2.57"
