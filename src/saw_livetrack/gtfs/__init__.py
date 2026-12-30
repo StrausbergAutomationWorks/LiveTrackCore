@@ -4,6 +4,7 @@
   schedule   static GTFS distilled; next station, estimated arrival, delay;
                trip_coverage (is the cached timetable the realtime feed's)
   fleet      one feed's vehicles across polls: what to publish, each record
+  place      which of its stops a train has reached, from its fix and its trip's line
   filter     cut a static zip to some route_types or to today's trips (not imported here)
 
 No Home Assistant imports. Only realtime.decode() needs the protobuf
@@ -25,6 +26,7 @@ from .schedule import (  # noqa: F401
     trip_coverage,
     update_delays,
 )
+from .place import Place, TripLine  # noqa: F401
 from .fleet import (  # noqa: F401
     GRACE_S,
     HOLD_S,

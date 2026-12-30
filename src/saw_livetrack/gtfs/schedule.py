@@ -445,7 +445,7 @@ def update_delays(trip_update) -> tuple[dict[int, int], set[int]]:
     return delays, skipped
 
 
-def next_by_timetable(rows, delays: dict[int, int], skipped, now: float):
+def next_by_timetable(rows, delays: dict[int, int], skipped, now: float, place=None, origin=None):
     """(stop_sequence, stop_id, delay seconds, estimated arrival epoch) of the next stop, or None.
 
     rows: (stop_sequence, stop_id, arrival epoch or None, departure epoch or None) for
@@ -459,7 +459,17 @@ def next_by_timetable(rows, delays: dict[int, int], skipped, now: float):
     often have no time. MEASURED on capture round 1 (bin\\au_ic1_check.py b): a next stop
     on 99.7% of V/Line's fixes, behind the train by over 500 m on 0.20%, and on NSW's
     regional trains 0.38%.
+
+    place: a gtfs.place.Place, where the train is among its stops; None, the clock alone. With it a stop still
+    ahead is never passed, a stop behind is never next, a train standing past its departure is at least that late
+    from there on, and no arrival is before now. The stop the train is at stays next until its departure.
+    origin: the trip's first row where rows leaves it out (a train standing there is going to the second stop); only
+    how long the train has overstayed there is read from it.
     """
+    if place is not None and place.ahead is not None:
+        got = _next_by_place(rows, delays, skipped, now, place, origin)
+        if got is not None:
+            return got
     last = 0
     for seq, stop_id, arrival, departure in rows:
         delay = delays.get(seq)
@@ -473,6 +483,28 @@ def next_by_timetable(rows, delays: dict[int, int], skipped, now: float):
         if leave is not None and leave + delay > now:
             arrive = arrival if arrival is not None else departure
             return seq, stop_id, delay, arrive + delay
+    return None
+
+
+def _next_by_place(rows, delays: dict[int, int], skipped, now: float, place, origin):
+    """next_by_timetable's answer for a train whose place is known; None where the place names no stop in rows."""
+    last = 0
+    late = 0
+    if origin is not None and origin[0] == place.at:
+        leave = origin[3] if origin[3] is not None else origin[2]
+        if leave is not None:
+            late = max(0, int(place.fix_t - leave))
+    for seq, stop_id, arrival, departure in rows:
+        last = delays.get(seq, last)
+        leave = departure if departure is not None else arrival
+        if seq == place.at and leave is not None:
+            if seq not in skipped and leave + last > now:
+                return seq, stop_id, last, (arrival if arrival is not None else departure) + last
+            late = max(0, int(place.fix_t - leave))
+        if seq < place.ahead or seq in skipped or leave is None:
+            continue
+        delay = max(last, late)
+        return seq, stop_id, delay, max(now, (arrival if arrival is not None else departure) + delay)
     return None
 
 
