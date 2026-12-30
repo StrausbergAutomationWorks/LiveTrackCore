@@ -27,6 +27,9 @@ MEASURED 2026-12-28/29 (one read of every feed; 20 polls of six), and handled he
   TRAMS likewise, on every stop still ahead (104 of 192 rows).
 * A route missing from the timetable (34 of 1,591 buses, most of them rail replacement) is still drawn: the line is the
   route id's part after the first "_", equal to route_short_name on 5,847 of 5,847 bus routes.
+* THE SOUTH EAST AND TABLELANDS BUSES (Queanbeyan's, into Canberra; measured 2026-12-30) put the operator in front of
+  the route id twice, "6015_6015_831" where their timetable has "6015_831". Asked for only by an entry whose circle
+  reaches them (`near`).
 * AN UNSCHEDULED OR ADDED TRIP'S delay is 0 and means nothing: no delay is given for it.
 """
 
@@ -36,6 +39,7 @@ import csv
 import gzip
 import io
 import json
+import math
 import os
 import re
 import threading
@@ -63,13 +67,18 @@ class Feed:
     positions: str
     updates: str
     schedule: str
+    # (south, north, west, east): read only when the client's `near` circle reaches it. None: always.
+    area: tuple[float, float, float, float] | None = None
 
 
-def _feed(fid, mode, path, version="v1", schedule=None):
+def _feed(fid, mode, path, version="v1", schedule=None, area=None):
     return Feed(fid, mode, "%s%s/gtfs/vehiclepos/%s" % (_ROOT, version, path),
                 "%s%s/gtfs/realtime/%s" % (_ROOT, version, path),
-                "%s%s/gtfs/schedule/%s" % (_ROOT, schedule or version, path))
+                "%s%s/gtfs/schedule/%s" % (_ROOT, schedule or version, path), area)
 
+
+# Every stop of the South East and Tablelands timetable, 2026-12-30.
+SOUTH_EAST = (-37.07, -33.71, 147.82, 150.32)
 
 # The metro's timetable is on v2 (v1 still answers, with a month-old file); the Inner West line's is only on v1.
 FEEDS = (
@@ -80,6 +89,7 @@ FEEDS = (
     _feed("lightrail_newcastle", LIGHT_RAIL, "lightrail/newcastle"),
     _feed("ferries", FERRY, "ferries/sydneyferries"),
     _feed("buses", BUS, "buses"),
+    _feed("buses_southeast", BUS, "regionbuses/southeasttablelands2", area=SOUTH_EAST),
 )
 
 # The timetable's own colours, also Transport for NSW's published chart
@@ -119,9 +129,9 @@ STATIC_CHECK_S = 24 * 3600.0
 BUS_STATIC_CHECK_S = 7 * 24 * 3600.0
 STATIC_RETRY_S = 3600.0
 STATIC_MAX_BYTES = 192 * 1024 * 1024
+_CHUNK = 1024 * 1024
 # The bus timetable is 100 MB, of which these are under 2: the rest is never kept.
 _BUS_FILES = ("routes.txt", "stops.txt")
-_CHUNK = 1024 * 1024
 
 SCHEDULE_TYPES_WITH_DELAY = frozenset({0, 5})       # SCHEDULED, REPLACEMENT
 
@@ -165,6 +175,16 @@ def line_of(route_id):
     return rid.split("_", 1)[1] if "_" in rid else rid
 
 
+def reaches(area, near):
+    """Whether the circle `near` (latitude, longitude, metres) reaches the box `area`."""
+    if near is None:
+        return False
+    lat, lon, radius = near
+    dy = max(area[0] - lat, 0.0, lat - area[1]) * 111_000.0
+    dx = max(area[2] - lon, 0.0, lon - area[3]) * 111_000.0 * math.cos(math.radians(lat))
+    return math.hypot(dx, dy) <= radius
+
+
 def is_replacement(line):
     """A rail replacement bus: a number and the train line it stands in for ("13T4", "61CN")."""
     return bool(_REPLACEMENT.match(line or ""))
@@ -179,6 +199,24 @@ def colour_of(line, mode, timetable_colour=None):
     if re.fullmatch(r"[0-9A-Fa-f]{6}", c):
         return "#" + c.upper()
     return COLOURS.get(line, BUS_COLOUR if mode == BUS else "#808080")
+
+
+def download(url, headers, path, timeout, opener=None, max_bytes=None):
+    """A large body straight to `path`. Raises FeedUnavailable, never with the headers in the message. Here, not in _keyed:
+    on the first start after an update another integration may have _keyed's old copy loaded already."""
+    req = urllib.request.Request(url, headers=dict(headers))
+    total = 0
+    try:
+        with (opener or urllib.request.urlopen)(req, timeout=timeout) as resp, open(path, "wb") as out:
+            while chunk := resp.read(_CHUNK):
+                total += len(chunk)
+                if max_bytes is not None and total > max_bytes:
+                    raise FeedUnavailable("more than %d bytes from %s" % (max_bytes, url))
+                out.write(chunk)
+    except KeyedError:
+        raise
+    except Exception as err:  # noqa: BLE001 - transport of any kind
+        raise FeedUnavailable("%s from %s" % (type(err).__name__, url)) from None
 
 
 def in_nsw(lat, lon):
@@ -272,13 +310,14 @@ class TfnswCityClient:
     """Polls the chosen modes' feeds for one config entry. Thread-safe; snapshot() blocks."""
 
     def __init__(self, key, modes=MODES, storage_dir=None, user=DEFAULT_USER, timeout=30, static_timeout=600,
-                 opener=None, clock=None, background=True, sleep=None):
+                 opener=None, clock=None, background=True, sleep=None, near=None):
+        # near: (latitude, longitude, metres), where the user looks at buses. It stays here.
         modes = frozenset(modes)
         if not modes or not modes <= set(MODES):
             raise ValueError("unknown or no modes %r" % (sorted(modes),))
         if not user or not str(user).strip():
             raise ValueError("a non-empty User-Agent is required")
-        self.feeds = tuple(f for f in FEEDS if f.mode in modes)
+        self.feeds = tuple(f for f in FEEDS if f.mode in modes and (f.area is None or reaches(f.area, near)))
         self.user, self.timeout, self.static_timeout = user, timeout, static_timeout
         self.storage_dir = storage_dir
         self._opener, self._clock, self._background = opener, clock or time.time, background
@@ -393,20 +432,7 @@ class TfnswCityClient:
                 out.writestr(name, z.read(name))
 
     def _download(self, url, headers, tmp):
-        req = urllib.request.Request(url, headers=headers)
-        total = 0
-        try:
-            with (self._opener or urllib.request.urlopen)(req, timeout=self.static_timeout) as resp, \
-                    open(tmp, "wb") as out:
-                while chunk := resp.read(_CHUNK):
-                    total += len(chunk)
-                    if total > STATIC_MAX_BYTES:
-                        raise FeedUnavailable("more than %d bytes from %s" % (STATIC_MAX_BYTES, url))
-                    out.write(chunk)
-        except KeyedError:
-            raise
-        except Exception as err:  # noqa: BLE001 - never with the headers in the message
-            raise FeedUnavailable("%s from %s" % (type(err).__name__, url)) from None
+        download(url, headers, tmp, self.static_timeout, self._opener, STATIC_MAX_BYTES)
 
     def _ensure_static(self, now):
         if self.storage_dir is None:
@@ -544,6 +570,8 @@ class TfnswCityClient:
 
     def _vehicle(self, feed, v, ident, lat, lon, updates, table, now):
         rid = v.trip.route_id.strip()
+        if feed.id == "buses_southeast":
+            rid = rid.split("_", 1)[-1]
         line = line_of(rid)
         name, colour, rtype = table.routes.get(rid, ("", "", ""))
         stop = at = delay = None

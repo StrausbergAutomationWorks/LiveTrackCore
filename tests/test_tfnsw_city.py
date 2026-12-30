@@ -101,10 +101,10 @@ class City(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
-    def client(self, answers, modes, storage=False):
+    def client(self, answers, modes, storage=False, near=None):
         self.net, self.waits = Net(answers), []
         return tc.TfnswCityClient(KEY, modes=modes, storage_dir=self.tmp if storage else None, opener=self.net,
-                                  clock=lambda: self.now, background=False, sleep=self.waits.append)
+                                  clock=lambda: self.now, background=False, sleep=self.waits.append, near=near)
 
     def one(self, fid, positions, updates=(), static=None, twice=False):
         f = FEED[fid]
@@ -165,6 +165,31 @@ class City(unittest.TestCase):
         self.now += 2 * 86400
         c._ensure_static(self.now)
         self.assertEqual((self.net.count(f.schedule, "HEAD"), self.net.count(f.schedule)), (f_calls + 1, 1))
+
+    def test_queanbeyans_buses_are_read_only_from_near_there(self):
+        f, sydney = FEED["buses_southeast"], FEED["buses"]
+        answers = {f.positions: message([vehicle("4412", "6015_6015_831", plate="mo4412", lat=-35.35, lon=149.23)]),
+                   f.updates: message([]), sydney.positions: message([]), sydney.updates: message([]),
+                   f.schedule: timetable("6015_831,831,Karabar to Woden via Queanbeyan,00B5EF,700\n"),
+                   sydney.schedule: timetable()}
+        for near in (None, (-33.8732, 151.2069, 3000), (-33.8732, 151.2069, 50000)):
+            c = self.client(answers, {"bus"}, near=near)
+            self.assertEqual(c.snapshot(), [])
+            self.assertEqual(self.net.count(f.positions), 0)
+        c = self.client(answers, {"bus"}, storage=True, near=(-35.28, 149.13, 3000))
+        c.snapshot()
+        got = c.snapshot()[0]
+        self.assertEqual((got.feed, got.line, got.line_name), ("buses_southeast", "831", "Karabar to Woden via Queanbeyan"))
+        self.assertEqual((got.identity, got.school), ("MO4412", False))
+        self.assertEqual(self.client(answers, {"metro"}, near=(-35.28, 149.13, 3000)).feeds, (FEED["metro"],))
+
+    def test_a_circle_reaches_a_box(self):
+        box = (-37.0, -34.0, 148.0, 150.0)
+        self.assertTrue(tc.reaches(box, (-35.0, 149.0, 1)))
+        self.assertTrue(tc.reaches(box, (-33.9, 149.0, 12000)))
+        self.assertFalse(tc.reaches(box, (-33.9, 149.0, 11000)))
+        self.assertFalse(tc.reaches(box, (-33.9, 150.1, 12000)))
+        self.assertFalse(tc.reaches(box, None))
 
     # --- metro, trams, ferries ---
 
@@ -245,7 +270,7 @@ class City(unittest.TestCase):
         c = self.client({}, tc.MODES)
         self.assertRaises(tc.FeedUnavailable, c.snapshot)
         starts = [0.0] + self.waits
-        self.assertEqual(len(starts), len(tc.FEEDS))
+        self.assertEqual(len(starts), sum(f.area is None for f in tc.FEEDS))
         self.assertGreater(min(b - a for a, b in zip(starts, starts[1:])), 0.2)
 
     def test_a_429_backs_off_that_address(self):

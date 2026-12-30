@@ -187,6 +187,16 @@ and the delay. Only the chosen modes' feeds are asked for: positions every 25 s,
 every 115 s, never over 5 requests a second. A bus is its licence plate, since its feed's vehicle id changes with every
 trip. A feed that still answers with old data counts as failed. Timetables go to `.storage/saw_tfnsw_<feed>.zip`,
 checked daily; the buses' (100 MB) weekly, only its routes and stops kept. Sydney Trains is in `saw_livetrack.tfnsw`.
+`near=(latitude, longitude, metres)`, the circle the user looks at buses in, adds the South East and Tablelands buses
+(Queanbeyan's, into Canberra) when it reaches them (0.2.58).
+
+## `saw_livetrack.transport_canberra` - Canberra's buses and light rail (0.2.58)
+
+`CanberraClient("client id:client secret", modes={"light_rail", "bus"}, storage_dir=...)`; `snapshot()` (blocking) returns
+`tfnsw_city.CityVehicle`s. One request for both modes' positions every 25 s and one for their trip updates every 55 s. A
+tram is given no bearing, since the feed's is backwards; a vehicle is its label, since its id is sometimes a VIN. The
+timetable is fetched weekly: the light rail's part goes to `.storage/saw_transport_canberra_lightrail.zip`, and the
+route colours, stop names and headsigns to `.storage/saw_transport_canberra.json`.
 
 ## `saw_livetrack.vessel_claims`, `sydney_ferries`, `ferry_icon` - one boat, one marker (0.2.54)
 
@@ -554,6 +564,10 @@ both licensed under
 [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). Each user brings their own key;
 nothing here redistributes the data.
 
+Canberra data (`saw_livetrack.transport_canberra`) is from
+**[Transport Canberra](https://www.transport.act.gov.au/contact-us/information-for-developers)**, released under a
+Creative Commons BY licence. Each user brings their own key; nothing here redistributes the data.
+
 Norwegian rail data (`saw_livetrack.entur`): contains data under the
 [Norwegian licence for Open Government data (NLOD)](https://data.norge.no/nlod/en/2.0)
 distributed by **[Entur](https://developer.entur.org)**. Nothing here redistributes the data.
@@ -629,6 +643,7 @@ python -m unittest tests.test_trafikverket tests.test_shared_trafikverket
 python -m unittest tests.test_irish_rail tests.test_shared_irish_rail tests.test_irish_rail_runs
 python -m unittest tests.test_timetable
 python -m unittest tests.test_tfnsw_city
+python -m unittest tests.test_transport_canberra
 python tests/test_ns.py
 ```
 
