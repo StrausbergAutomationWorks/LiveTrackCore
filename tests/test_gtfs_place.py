@@ -9,8 +9,10 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 
 from saw_livetrack import gtfs  # noqa: E402
-from saw_livetrack.gtfs.place import AT_STOP_M, MAX_OFF_LINE_M, Place, TripLine  # noqa: E402
+from saw_livetrack.gtfs.place import (AT_STOP_M, FORGET_S, MAX_FIX_AGE_S, MAX_OFF_LINE_M, Place,  # noqa: E402
+                                      RunPlaces, TripLine, timetable_along)
 from saw_livetrack.gtfs.schedule import next_by_timetable  # noqa: E402
+from saw_livetrack.vline import next_stop as vline_next_stop  # noqa: E402
 
 M = 1 / 111194.93  # a metre of latitude, degrees
 # A straight line north, stops at 0, 10, 20 and 30 km.
@@ -55,6 +57,20 @@ class Line(unittest.TestCase):
         self.assertAlmostEqual(line.along(*at(8000), near=7000), 8000, delta=1)
         self.assertAlmostEqual(line.along(*at(8000), near=11000), 12000, delta=1)
 
+    def test_a_line_stored_the_other_way_round(self):
+        line = TripLine.either_way(LINE[::-1], STOPS)
+        self.assertEqual([(s, round(d)) for s, d in line.stops], [(1, 0), (2, 10000), (3, 20000), (4, 30000)])
+        self.assertAlmostEqual(line.along(*at(12345)), 12345, delta=1)
+
+    def test_one_place_passed_twice_is_two_stops_on_the_line(self):
+        """Sydney's City Circle: in and out through the same stations."""
+        turn = [at(0), at(10000), (at(10000)[0], 149.05), at(10000), at(0)]
+        line = TripLine(turn, [(1, at(0)), (2, at(8000)), (3, (at(10000)[0], 149.05)), (4, at(8000)), (5, at(0))])
+        d = [round(x) for _, x in line.stops]
+        self.assertEqual((d[0], d[1]), (0, 8000))
+        self.assertAlmostEqual(d[3] - d[2], d[2] - d[1], delta=2)
+        self.assertEqual(d[4], round(line._cum[-1]))
+
     def test_a_line_needs_two_points(self):
         with self.assertRaises(ValueError):
             TripLine(LINE[:1], STOPS)
@@ -90,6 +106,17 @@ class Next(unittest.TestCase):
         self.assertEqual(self.go(2030, Place(3, 2, 2030)), (2, "B", 0, 2000))
         self.assertEqual(self.go(2360, Place(3, 2, 2360)), (3, "C", 300, 3300))
 
+    def test_a_feeds_delay_is_believed_until_the_train_disproves_it(self):
+        """Out 600 s late, the feed says 300: its 2300 stands until 2300 has passed with the train still there."""
+        self.assertEqual(self.go(1600, Place(2, 1, 1600), {2: 300}), (2, "B", 300, 2300))
+        self.assertEqual(self.go(2300, Place(2, 1, 2300), {2: 300}), (2, "B", 1300, 3300))
+        """On time, says TfNSW of a train it has not noticed is late."""
+        self.assertEqual(self.go(1600, Place(2, 1, 1600), {2: 0}), (2, "B", 600, 2600))
+
+    def test_vlines_next_stop_takes_a_place(self):
+        self.assertEqual(vline_next_stop(ROWS, {}, (), 2100)[1], "C")
+        self.assertEqual(vline_next_stop(ROWS, {}, (), 2100, Place(2, 1, 2100)), (2, "B", 1100, 3100))
+
     def test_skipped_stops(self):
         self.assertEqual(self.go(1500, Place(2, 1, 1000), skipped={2})[1], "C")
         self.assertEqual(self.go(2030, Place(3, 2, 2030), skipped={2})[1], "C")
@@ -109,6 +136,66 @@ class Next(unittest.TestCase):
 
     def test_exported(self):
         self.assertIs(gtfs.TripLine, TripLine)
+        self.assertIs(gtfs.RunPlaces, RunPlaces)
+
+
+class Runs(unittest.TestCase):
+    """RunPlaces: a feed's trains, poll after poll."""
+
+    def setUp(self):
+        self.asked = []
+        self.timetable = {"T": (LINE, {"ABCD"[n]: STOPS[n][1] for n in range(4)})}
+        self.runs = RunPlaces(self.line_of)
+
+    def line_of(self, timetable, trip):
+        self.asked.append(trip)
+        return timetable.get(trip)
+
+    def go(self, metres, now, key="r", trip="T", fix_t=None, rows=ROWS, delays=None, timetable=None):
+        return self.runs.place(timetable or self.timetable, key, trip, *at(metres), now if fix_t is None else fix_t, now,
+                               rows, delays or {})
+
+    def test_where_it_is_and_one_line_a_trip(self):
+        self.assertEqual(self.go(0, 1600), Place(2, 1, 1600))
+        self.assertEqual(self.go(12000, 1700, key="other"), Place(3, None, 1700))
+        self.assertEqual(self.asked, ["T"])
+
+    def test_nothing_from_an_old_fix_or_none(self):
+        self.assertIsNone(self.go(0, 1600, fix_t=1600 - MAX_FIX_AGE_S - 1))
+        self.assertIsNone(self.runs.place(self.timetable, "r", "T", *at(0), None, 1600, ROWS, {}))
+
+    def test_nothing_without_a_line_or_with_one_that_is_not_the_trips(self):
+        self.assertIsNone(self.go(0, 1600, trip="unknown"))
+        far = {"T": (LINE, {"A": at(0), "B": (0.0, 0.0), "C": (0.0, 0.0), "D": (0.0, 0.0)})}
+        self.assertIsNone(self.go(0, 1600, timetable=far))
+        self.assertIsNone(self.go(0, 1600, rows=[]))
+
+    def test_a_new_timetable_is_read_again(self):
+        self.go(0, 1600)
+        self.go(0, 1660, timetable=dict(self.timetable))
+        self.assertEqual(self.asked, ["T", "T"])
+
+    def test_first_seen_on_a_line_that_passes_twice_the_timetable_decides(self):
+        back = {"T": ([at(0), at(10000), at(0)], {"A": at(0), "B": at(10000), "C": at(0)})}
+        rows = [(1, "A", 0, 0), (2, "B", 1000, 1000), (3, "C", 2000, 2000)]
+        self.assertEqual(self.go(5000, 500, rows=rows, timetable=back).ahead, 2)
+        self.assertEqual(self.go(5000, 1350, key="s", rows=rows, timetable=back).ahead, 3)
+        # Then where it was last seen, whatever the clock says.
+        self.assertEqual(self.go(5500, 1300, rows=rows, timetable=back).ahead, 2)
+        # And a train going backwards was on the other pass.
+        self.assertEqual(self.go(4000, 1600, rows=rows, timetable=back).ahead, 3)
+
+    def test_a_train_not_seen_for_long_is_forgotten(self):
+        self.go(0, 1000)
+        self.go(0, 1001 + FORGET_S, key="new")
+        self.assertEqual(set(self.runs._along), {"new"})
+
+    def test_the_timetables_own_place(self):
+        line = TripLine(LINE, STOPS)
+        for now, metres in ((500, 0), (1000, 0), (1500, 5000), (2030, 10000), (9999, 30000)):
+            self.assertAlmostEqual(timetable_along(line, ROWS, {}, now), metres, delta=1)
+        self.assertAlmostEqual(timetable_along(line, ROWS, {1: 500}, 2000), 5000, delta=1)
+        self.assertIsNone(timetable_along(line, [(9, "Z", 1, 1)], {}, 5))
 
 
 if __name__ == "__main__":

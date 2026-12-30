@@ -461,9 +461,10 @@ def next_by_timetable(rows, delays: dict[int, int], skipped, now: float, place=N
     regional trains 0.38%.
 
     place: a gtfs.place.Place, where the train is among its stops; None, the clock alone. With it a stop still
-    ahead is never passed, a stop behind is never next, a train standing past its departure is at least that late
-    from there on, and no arrival is before now. The stop the train is at stays next until its departure.
-    origin: the trip's first row where rows leaves it out (a train standing there is going to the second stop); only
+    ahead is never passed, a stop behind is never next, and no arrival is before now. A train standing past its
+    departure is at least that late from there on, where the feed calls it on time or its standing there disproves the feed
+    (MEASURED on seven recordings, 2026-12-30: read beside a feed's own delay it made Renfe's arrivals too late). The stop the train is at stays next until its departure.
+    origin: the row before rows where rows leaves it out (a train standing there is going to the first of rows); only
     how long the train has overstayed there is read from it.
     """
     if place is not None and place.ahead is not None:
@@ -503,8 +504,11 @@ def _next_by_place(rows, delays: dict[int, int], skipped, now: float, place, ori
             late = max(0, int(place.fix_t - leave))
         if seq < place.ahead or seq in skipped or leave is None:
             continue
-        delay = max(last, late)
-        return seq, stop_id, delay, max(now, (arrival if arrival is not None else departure) + delay)
+        arrive = arrival if arrival is not None else departure
+        # A feed that says the train is late is believed until its time is past with the train still standing. None, or
+        # 0, is what a feed says of a train it has not noticed is late.
+        delay = last if last > 0 and arrive + last > now else max(last, late)
+        return seq, stop_id, delay, max(now, arrive + delay)
     return None
 
 

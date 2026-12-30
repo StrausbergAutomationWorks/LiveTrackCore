@@ -81,6 +81,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Mapping, Protocol
 
 from .gtfs.fleet import metres
+from .gtfs.place import Place
 from .gtfs.realtime import position_of, vehicle_time
 from .gtfs.schedule import next_by_timetable, update_delays
 from .timetable import call_times, place
@@ -163,16 +164,17 @@ def terminal_forecast(rows: list, delays: Mapping[int, int]) -> float | None:
     return None if when is None else when + last
 
 
-def next_stop(rows: list, delays: Mapping[int, int], skipped: Iterable[int], now: float):
+def next_stop(rows: list, delays: Mapping[int, int], skipped: Iterable[int], now: float, place: Place | None = None):
     """(stop_sequence, stop_id, delay, estimated arrival epoch) of the run's next stop, or None (D5): the timetable plus
-    the update's delay, the origin never next, the origin's delay still counting for the stop after it."""
+    the update's delay, the origin never next, the origin's delay still counting for the stop after it. place: where the run is among its stops (gtfs.RunPlaces);
+    None, the clock alone."""
     if not rows:
         return None
     ahead = rows[1:] if len(rows) > 1 else rows
     known = dict(delays)
     if rows[0][0] in known and ahead[0][0] not in known:
         known[ahead[0][0]] = known[rows[0][0]]
-    return next_by_timetable(ahead, known, skipped, now)
+    return next_by_timetable(ahead, known, skipped, now, place, origin=rows[0])
 
 
 def feed_frozen(positions: Any, now: float, whole: tuple[float | None, int] | None = None) -> bool:

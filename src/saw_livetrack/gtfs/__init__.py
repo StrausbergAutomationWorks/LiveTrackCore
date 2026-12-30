@@ -26,7 +26,7 @@ from .schedule import (  # noqa: F401
     trip_coverage,
     update_delays,
 )
-from .place import Place, TripLine  # noqa: F401
+from .place import Place, RunPlaces, TripLine  # noqa: F401
 from .fleet import (  # noqa: F401
     GRACE_S,
     HOLD_S,
