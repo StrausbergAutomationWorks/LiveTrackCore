@@ -376,6 +376,18 @@ adding them. No dependencies, no Home Assistant import. Each integration
 copies `reference/shared_map_card.py` verbatim for the Home Assistant calls
 (0.2.8).
 
+## `saw_livetrack.exposed` - a marker that goes leaves no record
+
+Home Assistant keeps a record, for the voice assistants, of every entity without
+a unique ID it has seen, for 30 days after the entity went, and writes them all
+again when one is added. Map markers come and go by the thousand.
+`forget(hass, entity_id)`, after a marker is removed, takes its record;
+`sweep(hass, prefixes)`, at setup, those of the markers that were there when Home
+Assistant last stopped. Only a record that says "not exposed" and nothing else is
+taken, and only while no entity has that ID. It reads Home Assistant's internals:
+where they are not as expected, it does nothing and raises nothing. No
+dependencies, no Home Assistant import (0.2.61).
+
 ## `saw_livetrack.aircraft_icons` - aircraft marker icons
 
 The marker icons of the Live Track aircraft integrations, so each draws an
@@ -655,6 +667,7 @@ python -m unittest tests.test_timetable
 python -m unittest tests.test_tfnsw_city
 python -m unittest tests.test_transport_canberra
 python -m unittest tests.test_transport_vic_city
+python -m unittest tests.test_exposed
 python tests/test_ns.py
 ```
 
