@@ -162,6 +162,7 @@ class CityVehicle:
     next_stop: str | None
     next_stop_at: int | None
     delay_s: int | None
+    text_colour: str | None = None  # the line's text on its colour, where the timetable says one
 
 
 def line_of(route_id):

@@ -198,6 +198,16 @@ tram is given no bearing, since the feed's is backwards; a vehicle is its label,
 timetable is fetched weekly: the light rail's part goes to `.storage/saw_transport_canberra_lightrail.zip`, and the
 route colours, stop names and headsigns to `.storage/saw_transport_canberra.json`.
 
+## `saw_livetrack.transport_vic_city` - Melbourne's trams and Victoria's city buses (0.2.60)
+
+`VictoriaClient(key, modes={"light_rail", "bus"}, storage_dir=...)`; `snapshot(mode)` (blocking) returns that mode's
+`tfnsw_city.CityVehicle`s, so one feed can fail without the other. Positions every 25 s, and the trams' trip updates every
+55 s for the stops they skip. A bus listed under several trips is its newest fix; a trip id written another way is matched
+to the timetable's own. The next stop and the lateness come from where the vehicle was at its fix and the timetable, since
+the feed's updates list only the stops where the delay changes. The timetable is asked about daily and its two folders are
+fetched by Range when it changed; the trips of the coming days go to `.storage/saw_transport_vic_tram.sqlite` and
+`_bus.sqlite`, and the trams' lines to `_tram_gtfs.zip`. It shares no request with `transport_vic`, which reads V/Line.
+
 ## `saw_livetrack.vessel_claims`, `sydney_ferries`, `ferry_icon` - one boat, one marker (0.2.54)
 
 `vessel_claims.shared(hass.data)` is one register per Home Assistant of the MMSIs each integration draws, so a ferry
@@ -559,7 +569,7 @@ licensed under
 [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 Transport for NSW data (`saw_livetrack.tfnsw`, `saw_livetrack.tfnsw_city`) is from **[Transport for NSW](https://opendata.transport.nsw.gov.au/)**,
-and Victorian data (`saw_livetrack.transport_vic`) from **[Transport Victoria](https://opendata.transport.vic.gov.au/)**,
+and Victorian data (`saw_livetrack.transport_vic`, `transport_vic_city`) from **[Transport Victoria](https://opendata.transport.vic.gov.au/)**,
 both licensed under
 [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). Each user brings their own key;
 nothing here redistributes the data.
@@ -644,6 +654,7 @@ python -m unittest tests.test_irish_rail tests.test_shared_irish_rail tests.test
 python -m unittest tests.test_timetable
 python -m unittest tests.test_tfnsw_city
 python -m unittest tests.test_transport_canberra
+python -m unittest tests.test_transport_vic_city
 python tests/test_ns.py
 ```
 
