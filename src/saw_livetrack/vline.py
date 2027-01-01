@@ -430,6 +430,15 @@ class VLineRuns:
 # refused key never comes here (the consumer asks for a new one). BACK: the newest fix under FROZEN_FEED_S old on
 # LIVE_AGAIN_POLLS polls running.
 #
+# THIN (backlog 424): on 1 January 2027 the feed answered all day with a fresh clock and 3 of 33 trains, and three live
+# trains are enough for it not to be dead. So also: of the trains of today's service day that should be out, less those the
+# trip updates cancel, under THIN_SHARE have a fix under THIN_FIX_S old, for THIN_FEED_S. OVER at THIN_OVER_SHARE on
+# LIVE_AGAIN_POLLS polls running. The live trains stay live and only the missing ones are the timetable's. MEASURED on
+# capture round 1 (bin\vthin_measure2.txt): that share is never under 0.67, and without leaving the cancelled out it falls
+# to a third (long distance, 19 October 22:32). Yesterday's service day is left out because its running trains leave the
+# feed at 00:15 every night. The trip updates list every running train whether or not it has a position, with no delay
+# for one without: a delay of 0 all along says nothing, and is neither published nor used.
+#
 # THE TRAINS (TimetableFallback): every trip the timetable has out now, placed by saw_livetrack.timetable. Off by p50
 # 2.0 km, p90 8.8 (commuter) and 2.8 and 19.4 (long) on the capture, ahead of the real train on four fixes in five: so a
 # train that was out when the feed died keeps its last known lag (p90 9.8 km becomes 5.5, 21.8 becomes 7.8, half an hour
@@ -444,6 +453,10 @@ DEAD_FEED_TRAINS = 3
 EXPECTED_AFTER_S = 600.0
 EXPECTED_BEFORE_S = 300.0
 LIVE_AGAIN_POLLS = 2
+THIN_SHARE = 1 / 3
+THIN_OVER_SHARE = 0.5
+THIN_FEED_S = 600.0
+THIN_FIX_S = 300.0
 # After the feed is back, a train with no live row stays on its timetable this long.
 AFTER_FEED_S = 600.0
 # Drawn at its origin from this long before it leaves, at its last stop this long after it arrives.
@@ -454,23 +467,47 @@ LAG_KEEP_S = 12 * 3600.0
 
 
 class FeedWatch:
-    """Whether the feed is dead. One per consumer and config entry; step() once a poll, good answer or not."""
+    """Whether the feed is dead or thin, never both. One per consumer and config entry; step() once a poll, good answer
+    or not."""
 
     def __init__(self) -> None:
         self.dead = False
+        self.thin = False
         self.newest: float | None = None      # the newest fix ever seen in the feed
         self.back_at: float | None = None     # when it last came back
         self._since: float | None = None      # the first poll: the clock while no fix has been seen
         self._fresh = 0
+        self._low_since: float | None = None  # since when too few trains have a fix
+        self._enough = 0
 
     @property
     def silent_since(self) -> float | None:
         """The newest fix ever seen, or the first poll while there has been none."""
         return self.newest if self.newest is not None else self._since
 
-    def step(self, newest: float | None, expected: int, now: float) -> str | None:
+    def _thin(self, out: int, live: int, now: float) -> str | None:
+        if self.thin:
+            # With too few trains out to judge by, it stays as it is.
+            if out >= DEAD_FEED_TRAINS:
+                self._enough = self._enough + 1 if live >= THIN_OVER_SHARE * out else 0
+            if self._enough < LIVE_AGAIN_POLLS:
+                return None
+            self.thin, self._low_since, self.back_at = False, None, now
+            return "back"
+        if out < DEAD_FEED_TRAINS or live >= THIN_SHARE * out:
+            self._low_since = None
+            return None
+        if self._low_since is None:
+            self._low_since = now
+        if now - self._low_since < THIN_FEED_S:
+            return None
+        self.thin, self._enough, self.back_at = True, 0, None
+        return "thin"
+
+    def step(self, newest: float | None, expected: int, now: float, seen: tuple[int, int] | None = None) -> str | None:
         """`newest`: the whole feed's newest fix this poll, None for a failed read or a feed with no dated row.
-        "dead" or "back" on the poll where that changes, else None."""
+        `seen`: (trains that should have a live fix, those that have one), None for a failed read.
+        "dead", "thin" or "back" on the poll where that changes, else None."""
         if self._since is None:
             self._since = now
         if newest is not None:
@@ -479,12 +516,15 @@ class FeedWatch:
             self._fresh = self._fresh + 1 if newest is not None and now - newest <= FROZEN_FEED_S else 0
             if self._fresh < LIVE_AGAIN_POLLS:
                 return None
-            self.dead, self._fresh, self.back_at = False, 0, now
+            self.dead, self._fresh, self.back_at, self._low_since = False, 0, now, None
+            if seen is not None:
+                # Back with a few trains only: the clock starts here, so the rest stay drawn (AFTER_FEED_S).
+                self._thin(*seen, now)
             return "back"
         if now - self.silent_since > DEAD_FEED_S and expected >= DEAD_FEED_TRAINS:
-            self.dead, self._fresh, self.back_at = True, 0, None
+            self.dead, self.thin, self._fresh, self.back_at = True, False, 0, None
             return "dead"
-        return None
+        return None if seen is None else self._thin(*seen, now)
 
 
 @dataclass(frozen=True)
@@ -510,9 +550,10 @@ class Drawn:
 
     reports: list[Report]
     scheduled: list[Scheduled]
-    event: str | None        # "dead" or "back" on the poll where the feed changed
+    event: str | None        # "dead", "thin" or "back" on the poll where the feed changed
     dead: bool
     switched: frozenset      # keys drawn on the last poll too, but from the other source
+    thin: bool = False
 
 
 def stop_lags(rows: list, delays: Mapping[int, int]) -> list[int]:
@@ -556,12 +597,14 @@ class TimetableFallback:
         self.consumer = consumer
         self.watch = FeedWatch()
         self.expected = 0                     # this consumer's trains the timetable has under way
+        self.seen = (0, 0)                    # (today's, less the cancelled; those with a live fix)
         self.skipped: dict[str, int] = {}
         self._origin = origin if origin is not None else Origins()
         self._token: Any = _UNSET
         self._days: dict[str, list[tuple[float, float, str]]] = {}
         self._lags: dict[str, tuple[int, float]] = {}
-        self._seen_live: set[str] = set()     # live since the feed came back: never the timetable's again
+        # Live since the feed came back: never the timetable's again; and while it is thin, not drawn again once in.
+        self._seen_live: set[str] = set()
         self._last: dict[str, bool] = {}      # key -> whether the last poll drew it from the timetable
 
     def _day(self, timetable: Timetable, start: str) -> list[tuple[float, float, str]]:
@@ -596,6 +639,30 @@ class TimetableFallback:
         return sum(1 for day in self._service_days(now) for first, last, _ in self._day(timetable, day)
                    if first + EXPECTED_AFTER_S <= now <= last - EXPECTED_BEFORE_S)
 
+    @staticmethod
+    def _updates(updates: Any) -> dict[str, Any]:
+        """identity -> its trip update."""
+        out: dict[str, Any] = {}
+        for ent in getattr(updates, "entity", ()) or ():
+            if ent.HasField("trip_update"):
+                trip = ent.trip_update.trip
+                number = service_number(trip.trip_id.strip())
+                if number:
+                    out.setdefault(identity(number, trip.start_date), ent.trip_update)
+        return out
+
+    def _seen(self, timetable: Timetable, reports: list[Report], live: Mapping[str, Any], now: float) -> tuple[int, int]:
+        """(today's trains that should have a fix, those with one): FeedWatch's `seen`."""
+        today = self._service_days(now)[1]
+        out = {identity(service_number(trip) or "", today) for first, last, trip in self._day(timetable, today)
+               if first + EXPECTED_AFTER_S <= now <= last - EXPECTED_BEFORE_S}
+        out = {k for k in out if k not in live or live[k].trip.schedule_relationship != CANCELED}
+        return len(out), sum(1 for r in reports if r.key in out and self._fresh(r, now, THIN_FIX_S))
+
+    @staticmethod
+    def _fresh(report: Report, now: float, age: float) -> bool:
+        return report.run.when is not None and now - report.run.when <= age
+
     def _remember(self, reports: list[Report], now: float) -> None:
         """Each live train's lag at its next stop, for when the feed dies."""
         for rep in reports:
@@ -607,14 +674,9 @@ class TimetableFallback:
         for key in [k for k, (_, t) in self._lags.items() if now - t > LAG_KEEP_S]:
             del self._lags[key]
 
-    def _place(self, timetable: Timetable, updates: Any, now: float, taken: set[str]) -> list[Scheduled]:
-        live: dict[str, Any] = {}
-        for ent in getattr(updates, "entity", ()) or ():
-            if ent.HasField("trip_update"):
-                trip = ent.trip_update.trip
-                number = service_number(trip.trip_id.strip())
-                if number:
-                    live.setdefault(identity(number, trip.start_date), ent.trip_update)
+    def _place(self, timetable: Timetable, live: Mapping[str, Any], now: float, taken: set[str],
+               arrived: Iterable[str] = ()) -> list[Scheduled]:
+        """`live`: _updates. `taken`: keys not to draw. `arrived`: keys not to draw at their last stop."""
         out: list[Scheduled] = []
 
         def skip(reason: str) -> None:
@@ -637,12 +699,16 @@ class TimetableFallback:
                 rows = [(seq, stop, None if a is None else origin + a, None if d is None else origin + d)
                         for seq, stop, a, d in timetable.stop_rows(trip)]
                 delays, missed = update_delays(update) if update is not None else ({}, set())
+                if not any(delays.values()):
+                    delays = {}
                 lags = stop_lags(rows, delays) if delays else [self._lags.get(key, (0, 0.0))[0]] * len(rows)
                 times = lagged_times(rows, lags, missed)
                 where = place(times, now, PRE_DEPARTURE_S, ARRIVED_S) if len(times) >= 2 else None
                 if where is None:
                     continue
                 state, i = where
+                if i == len(times) - 1 and key in arrived:
+                    continue
                 delay = None
                 if delays:
                     at = {row[0]: lag for row, lag in zip(rows, lags)}
@@ -659,33 +725,37 @@ class TimetableFallback:
         self.skipped = {}
         failed = reports is None
         reports = list(reports or ())
+        live = self._updates(updates)
         self.expected = self._expected(timetable, now)
-        event = self.watch.step(newest, self.expected, now)
-        dead = self.watch.dead
+        if not failed:
+            self.seen = self._seen(timetable, reports, live, now)
+        event = self.watch.step(newest, self.expected, now, None if failed else self.seen)
+        dead, thin = self.watch.dead, self.watch.thin
         if failed and not dead:
             # The consumer rides it out on its last answer: nothing was drawn, so nothing has switched.
-            return Drawn([], [], event, False, frozenset())
+            return Drawn([], [], event, False, frozenset(), thin)
         if event == "back":
             self._seen_live.clear()
-        if dead:
+        if dead or thin:
             # Only a row with a fresh fix is a live train now.
-            reports = [r for r in reports if r.run.when is not None and now - r.run.when <= FROZEN_FEED_S]
+            reports = [r for r in reports if self._fresh(r, now, FROZEN_FEED_S if dead else THIN_FIX_S)]
         self._remember(reports, now)
         keys = {r.key for r in reports}
         back = self.watch.back_at
         after = not dead and back is not None and now - back <= AFTER_FEED_S
-        if after:
+        if after or thin:
             self._seen_live |= keys
-        scheduled = self._place(timetable, updates, now, keys | (self._seen_live if after else set())
-                                ) if dead or after else []
+        scheduled = self._place(timetable, live, now, keys | (self._seen_live if after else set()),
+                                self._seen_live if thin else ()) if dead or thin or after else []
         drawn = {**dict.fromkeys(keys, False), **{s.key: True for s in scheduled}}
         switched = frozenset(k for k, t in drawn.items() if self._last.get(k, t) != t)
         self._last = drawn
-        return Drawn(reports, scheduled, event, dead, switched)
+        return Drawn(reports, scheduled, event, dead, switched, thin)
 
     def stats(self) -> dict[str, Any]:
         """For a diagnostic."""
-        return {"feed_dead": self.watch.dead, "newest_fix": self.watch.newest, "expected": self.expected,
+        return {"feed_dead": self.watch.dead, "feed_thin": self.watch.thin, "newest_fix": self.watch.newest,
+                "expected": self.expected, "seen": list(self.seen),
                 "from_timetable": sum(self._last.values()), "lags_known": len(self._lags),
                 "skipped": dict(self.skipped)}
 
@@ -701,12 +771,15 @@ def melbourne_time(epoch: float) -> str:
 TIMETABLE_STATUS = "Timetable"
 TIMETABLE_FADE = {"from": "2026-01-01T00:00:00+00:00", "until": "2026-01-01T00:00:00+00:00", "min": 0.5}
 TIMETABLE_HOVER = "timetable only, live feed down"
+MISSING_HOVER = "timetable only, no live position"
 
 
-def mark_timetable(rec: dict[str, Any]) -> None:
-    """Put look A on a published record, in place. A train with a live delay shows that instead of the word."""
+def mark_timetable(rec: dict[str, Any], dead: bool = True) -> None:
+    """Put look A on a published record, in place. A train with a live delay shows that instead of the word. `dead`: the
+    whole feed is (Drawn.dead), not this train's place in it."""
+    hover = TIMETABLE_HOVER if dead else MISSING_HOVER
     if "delay_min" not in rec:
         rec["marker_status"] = TIMETABLE_STATUS
     rec["marker_fade"] = dict(TIMETABLE_FADE)
     name = rec.get("line_name")
-    rec["line_name"] = "%s · %s" % (name, TIMETABLE_HOVER) if name else "Timetable only, live feed down"
+    rec["line_name"] = "%s · %s" % (name, hover) if name else hover[0].upper() + hover[1:]
